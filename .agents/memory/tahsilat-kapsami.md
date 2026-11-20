@@ -26,3 +26,9 @@ Cari ekranlarında fatura seçimi isteğe bağlı olmalı. Fatura seçildiğinde
 **Why:** Kullanıcı farklı sayfalardaki Ödeme Kaydet davranışlarının aynı olup olmadığını sordu ve cari ekranlarında isteğe bağlı fatura seçimiyle ortak akışa geçilmesini onayladı.
 
 **How to apply:** Yeni ödeme giriş noktalarında faturayı zorunlu yapma. Faturaya bağlanan işlemlerde aynı tam/kısmi ödeme ve bilgi açıklamalarını koru.
+
+Tekil faturada “Tahsilattan Ödendi” işlemi kullanılabilir tahsilat yokken de kaydedilebilmeli. Varsa uygun mevcut tahsilatı tüket, karşılanmayan kısmı yalnızca faturaya ait manuel ödeme olarak kaydet. Fatura borcunu aşma, yeni kasa hareketi oluşturma ve cari bakiyeyi değiştirme.
+
+**Why:** Kullanıcı, tahsilat takibini kendilerinin manuel yapacağını ve mevcut tutar sıfırken de girilen 250 veya 500 gibi kısmi ve tam ödemelerin kabul edilmesini istedi.
+
+**How to apply:** Kullanılabilir tahsilat tutarını tekil işlemin önkoşulu yapma. Manuel kısım faturada ve faturaya sayılan rapor tutarında görünmeli, gerçek nakit tahsilatı olarak sayılmamalı ve fatura detayından geri alınabilmeli. Kullanıcının belirli bir tahsilatı seçtiği toplu dağıtım, seçilen kaydın gerçek tutarıyla sınırlandırılmaya devam eder.

@@ -909,7 +909,7 @@ export const GetFaturaTahsilatEslesmeleriResponse = zod.object({
   "kullanilabilirTutar": zod.number(),
   "eslesmeler": zod.array(zod.object({
   "id": zod.number(),
-  "tahsilatId": zod.number(),
+  "tahsilatId": zod.number().nullable().describe('Boş değer, tahsilata bağlanmamış manuel fatura ödemesidir.'),
   "tarih": zod.string(),
   "tutar": zod.number(),
   "aciklama": zod.string().nullish()
@@ -926,14 +926,15 @@ export const karsilaFaturaTahsilattanBodyTutarExclusiveMin = 0;
 
 
 export const KarsilaFaturaTahsilattanBody = zod.object({
-  "tutar": zod.number().gt(karsilaFaturaTahsilattanBodyTutarExclusiveMin)
+  "tutar": zod.number().gt(karsilaFaturaTahsilattanBodyTutarExclusiveMin),
+  "manuelTamamla": zod.boolean().optional().describe('Mevcut tahsilatın karşılamadığı kısmı yeni para girişi olmadan faturaya işle.')
 })
 
 export const KarsilaFaturaTahsilattanResponse = zod.object({
   "kullanilabilirTutar": zod.number(),
   "eslesmeler": zod.array(zod.object({
   "id": zod.number(),
-  "tahsilatId": zod.number(),
+  "tahsilatId": zod.number().nullable().describe('Boş değer, tahsilata bağlanmamış manuel fatura ödemesidir.'),
   "tarih": zod.string(),
   "tutar": zod.number(),
   "aciklama": zod.string().nullish()

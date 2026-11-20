@@ -34,7 +34,9 @@ export async function kullanilabilirTahsilatlar(tx: FinansDb, fat: typeof fatura
   )).orderBy(odemeler.tarih, odemeler.id);
   if (!receipts.length) return [];
   const used = await tx.select({ id: tahsilatEslesmeleri.tahsilatId, toplam: sql<string>`sum(${tahsilatEslesmeleri.tutar})` })
-    .from(tahsilatEslesmeleri).groupBy(tahsilatEslesmeleri.tahsilatId);
+    .from(tahsilatEslesmeleri)
+    .where(inArray(tahsilatEslesmeleri.tahsilatId, receipts.map(r => r.id)))
+    .groupBy(tahsilatEslesmeleri.tahsilatId);
   const sums = new Map(used.map(r => [r.id, Math.round(Number(r.toplam) * 100)]));
   return receipts.map(o => ({ ...o, kalanKurus: Math.round(Number(o.tutar) * 100) - (sums.get(o.id) ?? 0) }))
     .filter(o => o.kalanKurus > 0);
@@ -47,9 +49,12 @@ export async function tahsilatDagitimlari(ids: number[]) {
     faturaNo: faturalar.faturaNo, tutar: tahsilatEslesmeleri.tutar })
     .from(tahsilatEslesmeleri).innerJoin(faturalar, eq(tahsilatEslesmeleri.faturaId, faturalar.id))
     .where(inArray(tahsilatEslesmeleri.tahsilatId, ids)).orderBy(tahsilatEslesmeleri.id);
-  for (const r of rows) map.set(r.tahsilatId, [...(map.get(r.tahsilatId) ?? []), {
-    faturaId: r.faturaId, faturaNo: r.faturaNo, tutar: Number(r.tutar),
-  }]);
+  for (const r of rows) {
+    if (r.tahsilatId == null) continue;
+    map.set(r.tahsilatId, [...(map.get(r.tahsilatId) ?? []), {
+      faturaId: r.faturaId, faturaNo: r.faturaNo, tutar: Number(r.tutar),
+    }]);
+  }
   return map;
 }
 

@@ -39,12 +39,12 @@ if (process.argv[2] === "cleanup") {
       faturaNo: `${suffix}-${n}`, faturaTarihi: today, vadeTarihi: today,
       toplamTutar: "500", kdvTutari: "0", genelToplam: "500", durum: "acik" as const,
     }))).returning();
-    const [receipt] = await tx.insert(odemeler).values({
+    const [receipt] = process.argv.includes("--no-receipt") ? [] : await tx.insert(odemeler).values({
       catiFirmaId: cati.id, bagliFirmaId: bagli.id, tip: "tahsilat", tarih: today, tutar: "750", paraBirimi: "USD", aciklama: suffix,
     }).returning();
     return { suffix, email, parola, catiId: cati.id, catiAd: cati.ad, grupId: grup.id,
       bagliId: bagli.id, digerBagliId: diger.id, gemiId: gemi.id, faturaIds: fats.map(f => f.id), faturaNos: fats.map(f => f.faturaNo),
-      receiptId: receipt.id, userId: user.id };
+      receiptId: receipt?.id ?? null, userId: user.id };
   });
   await writeFile(path, JSON.stringify(data), { mode: 0o600 });
   console.log(`Isolated fixture created. Metadata and generated login are in ${path}`);

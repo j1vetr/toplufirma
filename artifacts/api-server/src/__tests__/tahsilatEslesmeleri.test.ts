@@ -192,11 +192,46 @@ async function receipt(amount: number, extra: object = {}) {
   expect(r.status).toBe(201);
   return r.body;
 }
-const match = (id: number, tutar: number) => request(app).post(`/api/faturalar/${id}/tahsilat-eslesmeleri`).set(auth()).send({ tutar });
+const match = (id: number, tutar: number, manuelTamamla?: boolean) =>
+  request(app).post(`/api/faturalar/${id}/tahsilat-eslesmeleri`).set(auth()).send({ tutar, manuelTamamla });
 const detail = async (id: number) => (await request(app).get(`/api/faturalar/${id}`).set(auth())).body;
 const summary = async (id: number) => (await request(app).get(`/api/faturalar/${id}/tahsilat-eslesmeleri`).set(auth())).body;
 
 describe.sequential("Tahsilatı yeni para girişi olmadan faturalara saydırma", () => {
+  it("tahsilat yokken 250 USD kısmi ve 500 USD tam manuel ödemeyi cariyi değiştirmeden kaydeder", async () => {
+    const a = await invoice(), b = await invoice();
+    expect((await summary(a.id)).kullanilabilirTutar).toBe(0);
+    expect((await match(a.id, 250, true)).status).toBe(200);
+    expect((await match(b.id, 500, true)).status).toBe(200);
+    expect(await detail(a.id)).toMatchObject({ durum: "kismi_odendi", odenenTutar: 250, kalanTutar: 250 });
+    expect(await detail(b.id)).toMatchObject({ durum: "odendi", odenenTutar: 500, kalanTutar: 0 });
+    expect(await db.select().from(odemeler).where(eq(odemeler.catiFirmaId, catiId))).toHaveLength(0);
+    const cari = await request(app).get(`/api/cariler/${bagliId}?catiFirmaId=${catiId}`).set(auth());
+    expect(cari.body.ozet).toMatchObject({ toplamBorc: 1000, toplamAlacak: 0, bakiye: 1000 });
+    const rapor = await request(app).get("/api/raporlar/finansal-ozet").query({
+      catiFirmaId: catiId, yil: today.slice(0, 4), paraBirimi: "USD",
+    }).set(auth());
+    expect(rapor.body.ozet).toMatchObject({ faturayaSayilan: 750, kalanAlacak: 250, nakitTahsilat: 0 });
+    const { eslesmeler } = await summary(a.id);
+    expect(eslesmeler).toEqual([expect.objectContaining({ tahsilatId: null, tutar: 250, tarih: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })]);
+    expect((await match(a.id, 251, true)).status).toBe(400);
+    expect((await request(app).delete(`/api/faturalar/${a.id}/tahsilat-eslesmeleri/${eslesmeler[0].id}`).set(auth())).status).toBe(204);
+    expect(await detail(a.id)).toMatchObject({ durum: "acik", odenenTutar: 0, kalanTutar: 500 });
+  });
+  it("uygun tahsilat yetmezse sadece eksik kısmı manuel işler", async () => {
+    const f = await invoice();
+    const r = await receipt(100);
+    await receipt(600, { bagliFirmaId: digerBagliId });
+    const response = await match(f.id, 250, true);
+    expect(response.status).toBe(200);
+    expect(response.body.eslesmeler).toEqual([
+      expect.objectContaining({ tahsilatId: r.id, tutar: 100 }),
+      expect.objectContaining({ tahsilatId: null, tutar: 150 }),
+    ]);
+    expect(await detail(f.id)).toMatchObject({ durum: "kismi_odendi", odenenTutar: 250, kalanTutar: 250 });
+    expect((await request(app).delete(`/api/odemeler/${r.id}`).set(auth())).status).toBe(204);
+    expect(await detail(f.id)).toMatchObject({ durum: "kismi_odendi", odenenTutar: 150, kalanTutar: 350 });
+  });
   it("iki 500 USD faturaya 750 USD tahsilatı dağıtır, caride yalnızca 750 USD görünür", async () => {
     const a = await invoice(), b = await invoice();
     const r = await receipt(750);

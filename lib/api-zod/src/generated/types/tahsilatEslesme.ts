@@ -8,7 +8,11 @@
 
 export interface TahsilatEslesme {
   id: number;
-  tahsilatId: number;
+  /**
+     * Boş değer, tahsilata bağlanmamış manuel fatura ödemesidir.
+     * @nullable
+     */
+  tahsilatId: number | null;
   tarih: string;
   tutar: number;
   /** @nullable */

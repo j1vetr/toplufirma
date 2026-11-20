@@ -149,10 +149,10 @@ try {
   await click(selector('[role="dialog"] button[role="combobox"]'));
   await click(`Array.from(document.querySelectorAll('[role="option"]')).find(e=>e.textContent.trim()==="Tahsilattan Ödendi")`);
   await type('[role="dialog"] input[type="number"]', 200);
-  await until(`!!${button("Tahsilattan karşıla")} && !(${button("Tahsilattan karşıla")}).disabled`, "matching submit enabled");
+  await until(`!!${button("Kaydet")} && !(${button("Kaydet")}).disabled`, "matching submit enabled");
   const shot = await command("Page.captureScreenshot", { format: "png" });
   await writeFile("/tmp/cari-odeme-shared-dialog.png", Buffer.from(shot.data, "base64"));
-  await click(button("Tahsilattan karşıla"));
+  await click(button("Kaydet"));
   await until(`!document.querySelector('[role="dialog"]')`, "matching saved");
   const saved = await api(`/api/faturalar/${fixture.faturaIds[1]}`);
   assert.equal(saved.durum, "kismi_odendi");

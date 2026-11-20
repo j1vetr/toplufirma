@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db, faturalar, odemeler, tahsilatEslesmeleri } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
-import { KarsilaFaturaTahsilattanBody, DagitFaturaTahsilatiBody, DagitFaturaTahsilatiResponse } from "@workspace/api-zod";
+import { KarsilaFaturaTahsilattanBody, GetFaturaTahsilatEslesmeleriResponse, KarsilaFaturaTahsilattanResponse, DagitFaturaTahsilatiBody, DagitFaturaTahsilatiResponse } from "@workspace/api-zod";
 import { requireYazma, sirketErisimKontrol, firmaYazmaDenetimi } from "../middleware/auth";
 import { finansKilidi, faturaDurumuHesapla, faturaOdenenKurus, kullanilabilirTahsilatlar, kurusaCevir, type FinansDb } from "../utils/faturaTahsilat";
 import { topluTahsilatDagit, TahsilatDagitimHatasi } from "../utils/topluTahsilat";
@@ -27,9 +27,10 @@ router.post("/faturalar/tahsilat-dagitimi", requireYazma, async (req, res): Prom
 });
 async function ozet(tx: FinansDb, fat: typeof faturalar.$inferSelect) {
   const kaynaklar = await kullanilabilirTahsilatlar(tx, fat);
-  const rows = await tx.select({ id: tahsilatEslesmeleri.id, tahsilatId: odemeler.id, tarih: odemeler.tarih,
+  const rows = await tx.select({ id: tahsilatEslesmeleri.id, tahsilatId: tahsilatEslesmeleri.tahsilatId,
+    tarih: sql<string>`coalesce(${odemeler.tarih}, ${tahsilatEslesmeleri.olusturmaTarihi}::date)::text`,
     tutar: tahsilatEslesmeleri.tutar, aciklama: odemeler.aciklama })
-    .from(tahsilatEslesmeleri).innerJoin(odemeler, eq(tahsilatEslesmeleri.tahsilatId, odemeler.id))
+    .from(tahsilatEslesmeleri).leftJoin(odemeler, eq(tahsilatEslesmeleri.tahsilatId, odemeler.id))
     .where(eq(tahsilatEslesmeleri.faturaId, fat.id)).orderBy(tahsilatEslesmeleri.id);
   return { kullanilabilirTutar: kaynaklar.reduce((s, o) => s + o.kalanKurus, 0) / 100,
     eslesmeler: rows.map(r => ({ ...r, tutar: Number(r.tutar) })) };
@@ -38,12 +39,13 @@ router.get("/faturalar/:id/tahsilat-eslesmeleri", async (req, res) => {
   const [fat] = await db.select().from(faturalar).where(eq(faturalar.id, Number(req.params.id)));
   if (!fat) { res.status(404).json({ error: "Fatura bulunamadı" }); return; }
   if (!sirketErisimKontrol(fat.catiFirmaId, req)) { res.status(403).json({ error: "Bu kayda erişim izniniz yok" }); return; }
-  res.json(await ozet(db, fat));
+  res.json(GetFaturaTahsilatEslesmeleriResponse.parse(await ozet(db, fat)));
 });
 router.post("/faturalar/:id/tahsilat-eslesmeleri", requireYazma, async (req, res) => {
   const parsed = KarsilaFaturaTahsilattanBody.safeParse(req.body);
   const kurus = parsed.success ? kurusaCevir(parsed.data.tutar) : null;
-  if (kurus == null || kurus <= 0) { res.status(400).json({ error: "Sıfırdan büyük, en fazla iki ondalıklı tutar girin" }); return; }
+  if (!parsed.success || kurus == null || kurus <= 0) { res.status(400).json({ error: "Sıfırdan büyük, en fazla iki ondalıklı tutar girin" }); return; }
+  const manuelTamamla = parsed.data.manuelTamamla === true;
   const id = Number(req.params.id);
   const [existing] = await db.select().from(faturalar).where(eq(faturalar.id, id));
   if (!existing) { res.status(404).json({ error: "Fatura bulunamadı" }); return; }
@@ -57,7 +59,7 @@ router.post("/faturalar/:id/tahsilat-eslesmeleri", requireYazma, async (req, res
     const kalan = Math.round(Number(fat.genelToplam) * 100) - await faturaOdenenKurus(tx, fat);
     if (kurus > kalan) return { error: "Tutar faturanın kalan borcunu aşamaz" };
     const kaynaklar = await kullanilabilirTahsilatlar(tx, fat);
-    if (kaynaklar.reduce((s, o) => s + o.kalanKurus, 0) < kurus) return { error: "Aynı bağlı firma ve para biriminde yeterli kullanılmamış tahsilat yok" };
+    if (!manuelTamamla && kaynaklar.reduce((s, o) => s + o.kalanKurus, 0) < kurus) return { error: "Aynı bağlı firma ve para biriminde yeterli kullanılmamış tahsilat yok" };
     let kalanKurus = kurus;
     for (const o of kaynaklar) {
       if (!kalanKurus) break;
@@ -67,11 +69,16 @@ router.post("/faturalar/:id/tahsilat-eslesmeleri", requireYazma, async (req, res
           set: { tutar: sql`${tahsilatEslesmeleri.tutar} + ${(amount / 100).toFixed(2)}::numeric` } });
       kalanKurus -= amount;
     }
+    if (kalanKurus > 0) {
+      await tx.insert(tahsilatEslesmeleri).values({
+        tahsilatId: null, faturaId: id, tutar: (kalanKurus / 100).toFixed(2),
+      });
+    }
     await faturaDurumuHesapla(tx, id);
     return await ozet(tx, fat);
   });
   if ("error" in result) { res.status(400).json(result); return; }
-  res.json(result);
+  res.json(KarsilaFaturaTahsilattanResponse.parse(result));
 });
 router.delete("/faturalar/:id/tahsilat-eslesmeleri/:eslesmeId", requireYazma, async (req, res) => {
   const id = Number(req.params.id);

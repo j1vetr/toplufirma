@@ -266,11 +266,17 @@ export interface FirmaEkstre {
 export interface TahsilatEslesmeInput {
   /** @exclusiveMinimum 0 */
   tutar: number;
+  /** Mevcut tahsilatın karşılamadığı kısmı yeni para girişi olmadan faturaya işle. */
+  manuelTamamla?: boolean;
 }
 
 export interface TahsilatEslesme {
   id: number;
-  tahsilatId: number;
+  /**
+     * Boş değer, tahsilata bağlanmamış manuel fatura ödemesidir.
+     * @nullable
+     */
+  tahsilatId: number | null;
   tarih: string;
   tutar: number;
   /** @nullable */

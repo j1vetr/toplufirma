@@ -12,24 +12,26 @@ export default function FaturaTahsilatEslesmeleri({ id, paraBirimi }: { id: numb
   const { toast } = useToast();
   const { canWrite } = useYetki();
   return <Card>
-    <CardHeader><CardTitle className="text-base">Mevcut Tahsilattan Karşılananlar</CardTitle></CardHeader>
+    <CardHeader><CardTitle className="text-base">Tahsilattan Karşılanan ve Manuel Ödemeler</CardTitle></CardHeader>
     <CardContent className="space-y-3">
-      <p className="text-xs text-muted-foreground">Bu eşleştirmeler yeni para girişi değildir. Tahsilatlar caride yalnızca bir kez yer alır.</p>
+      <p className="text-xs text-muted-foreground">Bu kayıtlar yeni para girişi oluşturmaz. Manuel ödemeler yalnızca faturanın ödenen ve kalan tutarını değiştirir.</p>
       {query.isLoading ? <p className="text-sm">Yükleniyor...</p> : query.isError ? <Button variant="outline" onClick={() => query.refetch()}>Alınamadı, tekrar dene</Button> :
-        !query.data?.eslesmeler.length ? <p className="text-sm text-muted-foreground">Bu faturaya saydırılmış mevcut tahsilat yok.</p> :
+        !query.data?.eslesmeler.length ? <p className="text-sm text-muted-foreground">Bu faturada tahsilattan karşılanan veya manuel işlenen ödeme yok.</p> :
           query.data.eslesmeler.map(e => <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
             <div>
-              <p>{new Date(`${e.tarih}T12:00:00`).toLocaleDateString("tr-TR")} tarihli tahsilat #{e.tahsilatId}</p>
+              <p>{new Date(`${e.tarih}T12:00:00`).toLocaleDateString("tr-TR")} · {e.tahsilatId == null ? "Manuel ödeme" : `Tahsilat #${e.tahsilatId}`}</p>
               <p className="text-muted-foreground">{e.aciklama}</p>
               <p className="font-medium">{e.tutar.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} {paraBirimi}</p>
             </div>
             {canWrite && <Button size="sm" variant="outline" disabled={sil.isPending} onClick={() => {
-              if (!window.confirm("Eşleştirme kaldırılsın mı? Tahsilat silinmez, tutar yeniden kullanılabilir olur.")) return;
+              if (!window.confirm(e.tahsilatId == null
+                ? "Manuel ödeme kaldırılsın mı? Faturanın kalan borcu yeniden hesaplanır."
+                : "Eşleştirme kaldırılsın mı? Tahsilat silinmez, tutar yeniden kullanılabilir olur.")) return;
               sil.mutate({ id, eslesmeId: e.id }, {
-                onSuccess: () => { qc.invalidateQueries(); toast({ title: "Eşleştirme kaldırıldı. Tahsilat korundu." }); },
-                onError: () => toast({ title: "Eşleştirme kaldırılamadı", variant: "destructive" }),
+                onSuccess: () => { qc.invalidateQueries(); toast({ title: e.tahsilatId == null ? "Manuel ödeme kaldırıldı." : "Eşleştirme kaldırıldı. Tahsilat korundu." }); },
+                onError: () => toast({ title: "Ödeme kaydı kaldırılamadı", variant: "destructive" }),
               });
-            }}>Eşleştirmeyi kaldır</Button>}
+            }}>{e.tahsilatId == null ? "Manuel ödemeyi kaldır" : "Eşleştirmeyi kaldır"}</Button>}
           </div>)}
     </CardContent>
   </Card>;

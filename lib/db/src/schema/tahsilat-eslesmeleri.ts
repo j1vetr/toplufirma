@@ -6,7 +6,8 @@ import { odemeler, faturalar } from "./index";
 // A matching is NOT a cash movement. Ledger totals continue to use odemeler.
 export const tahsilatEslesmeleri = pgTable("tahsilat_eslesmeleri", {
   id: serial("id").primaryKey(),
-  tahsilatId: integer("tahsilat_id").notNull().references(() => odemeler.id, { onDelete: "cascade" }),
+  // Null represents a manually recorded invoice settlement, not a receipt.
+  tahsilatId: integer("tahsilat_id").references(() => odemeler.id, { onDelete: "cascade" }),
   faturaId: integer("fatura_id").notNull().references(() => faturalar.id, { onDelete: "cascade" }),
   tutar: numeric("tutar", { precision: 15, scale: 2 }).notNull(),
   olusturmaTarihi: timestamp("olusturma_tarihi").notNull().defaultNow(),

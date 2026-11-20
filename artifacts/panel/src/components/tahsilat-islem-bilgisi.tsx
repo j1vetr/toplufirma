@@ -48,8 +48,8 @@ export default function TahsilatIslemBilgisi() {
           <section className="space-y-1 border-t pt-3">
             <h4 className="font-semibold">2. Tahsilattan Ödendi</h4>
             <p>Parayı daha önce tahsilat olarak kaydettiyseniz seçin. Bu faturaya saydırmak istediğiniz tutarı girin.</p>
-            <p className="text-muted-foreground">Aynı bağlı firma, çatı firma ve para birimindeki kullanılmamış tahsilatlar, en eskisinden başlanarak kullanılır. Tutar hem kullanılabilir tahsilatı hem de faturanın kalan borcunu aşamaz.</p>
-            <p className="font-medium">Yeni tahsilat veya kasa/banka hareketi oluşmaz. Cari bakiye ikinci kez azalmaz.</p>
+            <p className="text-muted-foreground">Aynı bağlı firma, çatı firma ve para birimindeki kullanılmamış tahsilatlar, en eskisinden başlanarak kullanılır. Tahsilat yoksa veya yetmezse eksik kısım faturaya manuel ödeme olarak işlenir. Girdiğiniz tutar, faturanın kalan borcunu aşamaz.</p>
+            <p className="font-medium">Yeni tahsilat veya kasa/banka hareketi oluşmaz. Cari bakiye değişmez.</p>
           </section>
           <section className="space-y-1 border-t pt-3">
             <h4 className="font-semibold">Kısmi Ödeme Nasıl Çalışır?</h4>
@@ -62,7 +62,7 @@ export default function TahsilatIslemBilgisi() {
           </section>
           <section className="space-y-1 border-t pt-3">
             <h4 className="font-semibold">Yanlış Eşleştirmeyi Düzeltme</h4>
-            <p>Fatura detayındaki Mevcut Tahsilattan Karşılananlar bölümünden eşleştirmeyi kaldırabilirsiniz. Tahsilat silinmez, ayrılan tutar yeniden kullanılabilir olur ve faturanın ödeme durumu yeniden hesaplanır.</p>
+            <p>Fatura detayındaki Tahsilattan Karşılanan ve Manuel Ödemeler bölümünden kaydı kaldırabilirsiniz. Varsa bağlı tahsilat silinmez, ayrılan tutar yeniden kullanılabilir olur. Faturanın ödeme durumu yeniden hesaplanır.</p>
           </section>
           <p className="border border-amber-500/40 bg-amber-500/10 p-3 font-medium">
             Aynı parayı iki kez kaydetmeyin. Daha önce tahsilata girdiğiniz para için Yeni Tahsilat Kaydet yerine Tahsilattan Ödendi seçeneğini kullanın.

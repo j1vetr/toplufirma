@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   useListBankaHesaplari, getListBankaHesaplariQueryKey,
   useCreateOdeme,
-  useGetFaturaTahsilatEslesmeleri, getGetFaturaTahsilatEslesmeleriQueryKey, useKarsilaFaturaTahsilattan,
+  useKarsilaFaturaTahsilattan,
 } from "@workspace/api-client-react";
 import type { OdemeInputOdemeYontemi } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -81,9 +81,10 @@ function TekilOdemeModal({ open, onOpenChange, fatura, onSuccess, initialMode = 
   const [odemeAciklama, setOdemeAciklama] = useState("");
   const [mode, setMode] = useState(initialMode);
   const eslesme = useKarsilaFaturaTahsilattan();
-  const mevcut = useGetFaturaTahsilatEslesmeleri(fatura?.id ?? 0, {
-    query: { queryKey: getGetFaturaTahsilatEslesmeleriQueryKey(fatura?.id ?? 0), enabled: open && !!fatura, staleTime: 0, refetchOnMount: "always" },
-  });
+  const tutar = Number(odemeTutar);
+  const kalanTutar = fatura?.kalanTutar ?? fatura?.genelToplam ?? 0;
+  const tutarGecerli = Number.isFinite(tutar) && tutar > 0 && tutar <= kalanTutar
+    && Math.abs(tutar * 100 - Math.round(tutar * 100)) < 1e-6;
 
   const { data: bankaHesaplari = [] } = useListBankaHesaplari(undefined, {
     query: { queryKey: getListBankaHesaplariQueryKey(), enabled: open && !!fatura },
@@ -116,11 +117,11 @@ function TekilOdemeModal({ open, onOpenChange, fatura, onSuccess, initialMode = 
   }
 
   function odemeKaydet() {
-    if (!fatura || !odemeTutar || !odemeTarih) return;
+    if (!fatura || !tutarGecerli || (mode === "yeni" && !odemeTarih) || createOdeme.isPending || eslesme.isPending) return;
     if (mode === "tahsilat") {
-      eslesme.mutate({ id: fatura.id, data: { tutar: Number(odemeTutar) } }, {
-        onSuccess: () => basarili("Mevcut tahsilattan karşılandı. Yeni para girişi oluşturulmadı."),
-        onError: (e: unknown) => toast({ title: "Tahsilattan karşılanamadı", description: apiHataMesaji(e, "Sunucu hatası"), variant: "destructive" }),
+      eslesme.mutate({ id: fatura.id, data: { tutar, manuelTamamla: true } }, {
+        onSuccess: () => basarili("Ödeme faturaya işlendi. Yeni para girişi oluşturulmadı."),
+        onError: (e: unknown) => toast({ title: "Ödeme faturaya işlenemedi", description: apiHataMesaji(e, "Sunucu hatası"), variant: "destructive" }),
       });
       return;
     }
@@ -131,7 +132,7 @@ function TekilOdemeModal({ open, onOpenChange, fatura, onSuccess, initialMode = 
         faturaId: fatura.id,
         tip: "tahsilat",
         tarih: odemeTarih,
-        tutar: Number(odemeTutar),
+        tutar,
         paraBirimi: odemeParaBirimi,
         odemeYontemi: odemeYontemi as OdemeInputOdemeYontemi,
         bankaHesabiId: odemeBankaId !== "none" ? Number(odemeBankaId) : undefined,
@@ -167,16 +168,9 @@ function TekilOdemeModal({ open, onOpenChange, fatura, onSuccess, initialMode = 
             <p className="text-xs text-muted-foreground">
               {mode === "yeni"
                 ? "Yeni para girişi kaydedilir. Tutar borcun bir kısmını karşılıyorsa fatura Kısmi Ödendi olur."
-                : "Daha önce aynı bağlı firma ve para birimi için girilmiş tahsilatlar kullanılır. Yeni tahsilat veya kasa hareketi oluşmaz. En eski tahsilattan başlanır."}
+                : "Varsa uygun tahsilatlar kullanılır, eksik tutar faturaya manuel işlenir. Yeni tahsilat veya kasa hareketi oluşmaz."}
             </p>
           </div>
-          {mode === "tahsilat" && (
-            <div className="border p-3 text-sm">
-              {mevcut.isLoading ? "Kullanılabilir tahsilatlar yükleniyor..." : mevcut.isError ? (
-                <div>Tahsilatlar alınamadı. <Button variant="link" onClick={() => mevcut.refetch()}>Tekrar dene</Button></div>
-              ) : <>Kullanılabilir tahsilat: <strong>{(mevcut.data?.kullanilabilirTutar ?? 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} {fatura?.paraBirimi}</strong></>}
-            </div>
-          )}
           <p className="text-sm text-muted-foreground">Fatura kalan borcu: {(fatura?.kalanTutar ?? fatura?.genelToplam ?? 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} {fatura?.paraBirimi}. Kısmi ödeme için karşılanan tutarı girin.</p>
           <div className="flex gap-3">
             <div className="flex-1 space-y-1.5">
@@ -265,9 +259,9 @@ function TekilOdemeModal({ open, onOpenChange, fatura, onSuccess, initialMode = 
           <Button variant="outline" onClick={() => onOpenChange(false)}>İptal</Button>
           <Button
             onClick={odemeKaydet}
-            disabled={!odemeTutar || Number(odemeTutar) <= 0 || Number(odemeTutar) > (fatura?.kalanTutar ?? fatura?.genelToplam ?? 0) || !odemeTarih || createOdeme.isPending || eslesme.isPending || (mode === "tahsilat" && (mevcut.isLoading || mevcut.isError || Number(odemeTutar) > (mevcut.data?.kullanilabilirTutar ?? 0)))}
+            disabled={!tutarGecerli || (mode === "yeni" && !odemeTarih) || createOdeme.isPending || eslesme.isPending}
           >
-            {createOdeme.isPending || eslesme.isPending ? "Kaydediliyor..." : mode === "tahsilat" ? "Tahsilattan karşıla" : "Kaydet"}
+            {createOdeme.isPending || eslesme.isPending ? "Kaydediliyor..." : "Kaydet"}
           </Button>
         </DialogFooter>
       </DialogContent>

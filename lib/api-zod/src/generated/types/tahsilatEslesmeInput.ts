@@ -9,4 +9,6 @@
 export interface TahsilatEslesmeInput {
   /** @exclusiveMinimum 0 */
   tutar: number;
+  /** Mevcut tahsilatın karşılamadığı kısmı yeni para girişi olmadan faturaya işle. */
+  manuelTamamla?: boolean;
 }

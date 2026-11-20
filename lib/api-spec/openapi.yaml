@@ -1712,6 +1712,9 @@ components:
         tutar:
           type: number
           exclusiveMinimum: 0
+        manuelTamamla:
+          type: boolean
+          description: Mevcut tahsilatın karşılamadığı kısmı yeni para girişi olmadan faturaya işle.
     TahsilatEslesme:
       type: object
       required: [id, tahsilatId, tarih, tutar]
@@ -1719,7 +1722,8 @@ components:
         id:
           type: integer
         tahsilatId:
-          type: integer
+          type: ["integer", "null"]
+          description: Boş değer, tahsilata bağlanmamış manuel fatura ödemesidir.
         tarih:
           type: string
         tutar:
