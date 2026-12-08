@@ -85,6 +85,15 @@ export const FaturaDurum = {
   iptal: 'iptal',
 } as const;
 
+export type FaturaIndirimTipi = typeof FaturaIndirimTipi[keyof typeof FaturaIndirimTipi];
+
+
+export const FaturaIndirimTipi = {
+  yok: 'yok',
+  tutar: 'tutar',
+  yuzde: 'yuzde',
+} as const;
+
 export interface Fatura {
   id: number;
   catiFirmaId: number;
@@ -109,6 +118,9 @@ export interface Fatura {
   paraBirimi: string;
   durum: FaturaDurum;
   toplamTutar: number;
+  indirimTipi?: FaturaIndirimTipi;
+  indirimDegeri?: number;
+  indirimTutari?: number;
   kdvTutari: number;
   genelToplam: number;
   odenenTutar?: number;
@@ -487,6 +499,15 @@ export interface BankaHareketleri {
   netBakiye: number;
 }
 
+export type FaturaDetayIndirimTipi = typeof FaturaDetayIndirimTipi[keyof typeof FaturaDetayIndirimTipi];
+
+
+export const FaturaDetayIndirimTipi = {
+  yok: 'yok',
+  tutar: 'tutar',
+  yuzde: 'yuzde',
+} as const;
+
 export interface FaturaKalemi {
   id: number;
   faturaId: number;
@@ -594,6 +615,9 @@ export interface FaturaDetay {
   paraBirimi: string;
   durum: string;
   toplamTutar: number;
+  indirimTipi?: FaturaDetayIndirimTipi;
+  indirimDegeri?: number;
+  indirimTutari?: number;
   kdvTutari: number;
   genelToplam: number;
   odenenTutar?: number;
@@ -606,6 +630,15 @@ export interface FaturaDetay {
   odemeler?: Odeme[];
   olusturmaTarihi: string;
 }
+
+export type FaturaInputIndirimTipi = typeof FaturaInputIndirimTipi[keyof typeof FaturaInputIndirimTipi];
+
+
+export const FaturaInputIndirimTipi = {
+  yok: 'yok',
+  tutar: 'tutar',
+  yuzde: 'yuzde',
+} as const;
 
 export interface FaturaKalemiInput {
   aciklama: string;
@@ -629,6 +662,8 @@ export interface FaturaInput {
   faturaTarihi: string;
   vadeTarihi: string;
   paraBirimi: string;
+  indirimTipi?: FaturaInputIndirimTipi;
+  indirimDegeri?: number;
   notlar?: string;
   aciklama?: string;
   kalemler: FaturaKalemiInput[];

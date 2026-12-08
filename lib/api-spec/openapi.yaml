@@ -2114,6 +2114,13 @@ components:
           enum: [taslak, acik, kismi_odendi, odendi, iptal]
         toplamTutar:
           type: number
+        indirimTipi:
+          type: string
+          enum: [yok, tutar, yuzde]
+        indirimDegeri:
+          type: number
+        indirimTutari:
+          type: number
         kdvTutari:
           type: number
         genelToplam:
@@ -2175,6 +2182,13 @@ components:
         durum:
           type: string
         toplamTutar:
+          type: number
+        indirimTipi:
+          type: string
+          enum: [yok, tutar, yuzde]
+        indirimDegeri:
+          type: number
+        indirimTutari:
           type: number
         kdvTutari:
           type: number
@@ -2249,6 +2263,11 @@ components:
           format: date
         paraBirimi:
           type: string
+        indirimTipi:
+          type: string
+          enum: [yok, tutar, yuzde]
+        indirimDegeri:
+          type: number
         notlar:
           type: string
         aciklama:

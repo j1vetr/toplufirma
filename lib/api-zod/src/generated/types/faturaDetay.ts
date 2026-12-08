@@ -5,6 +5,7 @@
  * Çoklu Firma Muhasebe ve Cari Takip Paneli API
  * OpenAPI spec version: 0.2.0
  */
+import type { FaturaDetayIndirimTipi } from './faturaDetayIndirimTipi';
 import type { FaturaKalemi } from './faturaKalemi';
 import type { Odeme } from './odeme';
 
@@ -40,6 +41,9 @@ export interface FaturaDetay {
   paraBirimi: string;
   durum: string;
   toplamTutar: number;
+  indirimTipi?: FaturaDetayIndirimTipi;
+  indirimDegeri?: number;
+  indirimTutari?: number;
   kdvTutari: number;
   genelToplam: number;
   odenenTutar?: number;

@@ -5,6 +5,7 @@
  * Çoklu Firma Muhasebe ve Cari Takip Paneli API
  * OpenAPI spec version: 0.2.0
  */
+import type { FaturaInputIndirimTipi } from './faturaInputIndirimTipi';
 import type { FaturaKalemiInput } from './faturaKalemiInput';
 
 export interface FaturaInput {
@@ -20,6 +21,8 @@ export interface FaturaInput {
   faturaTarihi: Date;
   vadeTarihi: Date;
   paraBirimi: string;
+  indirimTipi?: FaturaInputIndirimTipi;
+  indirimDegeri?: number;
   notlar?: string;
   aciklama?: string;
   kalemler: FaturaKalemiInput[];

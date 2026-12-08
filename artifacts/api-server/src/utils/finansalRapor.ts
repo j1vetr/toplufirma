@@ -112,16 +112,18 @@ export function finansalRaporHesapla(
       donemNetHareketi: (kurus(faturalanan) + kurus(nakitOdeme) - kurus(nakitTahsilat)) / 100,
     }, aylik, durumlar, musteriler: kirilim("firma"), gemiler: kirilim("gemi"), yaslandirma, faturalar,
     kdv: {
-      kdvHaricToplam: toplam(faturalar, f => f.toplamTutar),
+      kdvHaricToplam: toplam(faturalar, f => (kurus(f.genelToplam) - kurus(f.kdvTutari)) / 100),
       kdvTutariToplam: toplam(faturalar, f => f.kdvTutari),
       kdvDahilToplam: faturalanan,
       paraBirimiKirilim: faturalar.length ? [{
-        paraBirimi: filtre.paraBirimi, kdvHaric: toplam(faturalar, f => f.toplamTutar),
+        paraBirimi: filtre.paraBirimi,
+        kdvHaric: toplam(faturalar, f => (kurus(f.genelToplam) - kurus(f.kdvTutari)) / 100),
         kdvTutari: toplam(faturalar, f => f.kdvTutari), kdvDahil: faturalanan,
       }] : [],
       firmaKirilim: [...sirketler].map(([id, rows]) => ({
         catiFirmaId: id, catiFirmaAd: rows[0].catiFirmaAd,
-        kdvHaric: toplam(rows, f => f.toplamTutar), kdvTutari: toplam(rows, f => f.kdvTutari),
+        kdvHaric: toplam(rows, f => (kurus(f.genelToplam) - kurus(f.kdvTutari)) / 100),
+        kdvTutari: toplam(rows, f => f.kdvTutari),
         kdvDahil: toplam(rows, f => f.genelToplam),
       })),
     },

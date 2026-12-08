@@ -22,6 +22,8 @@ import { Link } from "wouter";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { KalemAciklamaInput } from "@/components/kalem-aciklama-input";
 import { GemiSecici, GemiSecenek } from "@/components/gemi-secici";
+import { FaturaIndirimAlani } from "@/components/fatura-indirim-alani";
+import { faturaOzetHesapla, type IndirimTipi } from "@/lib/fatura-hesapla";
 
 interface Kalem {
   aciklama: string;
@@ -73,6 +75,8 @@ export default function FaturaDuzenle() {
   const [vadeTarihi, setVadeTarihi] = useState("");
   const [paraBirimi, setParaBirimi] = useState("USD");
   const [notlar, setNotlar] = useState("");
+  const [indirimTipi, setIndirimTipi] = useState<IndirimTipi>("yok");
+  const [indirimDegeri, setIndirimDegeri] = useState("");
   const [kalemler, setKalemler] = useState<Kalem[]>([]);
   const [yuklendi, setYuklendi] = useState(false);
   const [kayitYapiliyor, setKayitYapiliyor] = useState(false);
@@ -87,6 +91,9 @@ export default function FaturaDuzenle() {
     setVadeTarihi(fatura.vadeTarihi ?? "");
     setParaBirimi(fatura.paraBirimi ?? "USD");
     setNotlar(fatura.notlar || DEFAULT_NOT);
+    const tip = (fatura.indirimTipi ?? "yok") as IndirimTipi;
+    setIndirimTipi(tip);
+    setIndirimDegeri(tip !== "yok" && (fatura.indirimDegeri ?? 0) > 0 ? String(fatura.indirimDegeri) : "");
     if (fatura.kalemler?.length) {
       setKalemler(fatura.kalemler.map(k => ({
         aciklama: k.aciklama,
@@ -165,20 +172,23 @@ export default function FaturaDuzenle() {
     }));
   }
 
-  const toplamlar = kalemler.reduce((acc, k) => {
-    const ara = k.miktar * k.birimFiyat;
-    const kdv = ara * (k.kdvOrani / 100);
-    return { toplamTutar: acc.toplamTutar + ara, kdvTutari: acc.kdvTutari + kdv };
-  }, { toplamTutar: 0, kdvTutari: 0 });
+  const ozet = faturaOzetHesapla(kalemler, indirimTipi, Number(indirimDegeri || 0));
 
   async function kaydet() {
     if (!faturaTarihi || !vadeTarihi || kalemler.some(k => !k.aciklama)) {
       toast({ title: "Hata", description: "Zorunlu alanları doldurun", variant: "destructive" });
       return;
     }
+    if (ozet.hata) {
+      toast({ title: "Hata", description: ozet.hata, variant: "destructive" });
+      return;
+    }
     setKayitYapiliyor(true);
     try {
       const token = localStorage.getItem("panel_token");
+      const indirimPayload = indirimTipi !== "yok" && Number(indirimDegeri || 0) > 0
+        ? { indirimTipi, indirimDegeri: Number(indirimDegeri) }
+        : { indirimTipi: "yok", indirimDegeri: 0 };
       const resp = await fetch(`${apiBase()}/faturalar/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -190,6 +200,7 @@ export default function FaturaDuzenle() {
           faturaTarihi,
           vadeTarihi,
           paraBirimi,
+          ...indirimPayload,
           notlar: notlar || null,
           kalemler: kalemler.map(k => ({
             aciklama: k.aciklama,
@@ -382,22 +393,14 @@ export default function FaturaDuzenle() {
               </div>
             );
           })}
-          <div className="border-t pt-3 mt-3 text-right space-y-1 text-sm">
-            <div className="flex justify-end gap-8">
-              <span className="text-muted-foreground">Ara Toplam</span>
-              <span className="font-medium w-28 text-right">{fmt(toplamlar.toplamTutar)} {paraBirimi}</span>
-            </div>
-            {toplamlar.kdvTutari > 0 && (
-              <div className="flex justify-end gap-8">
-                <span className="text-muted-foreground">KDV</span>
-                <span className="font-medium w-28 text-right">{fmt(toplamlar.kdvTutari)} {paraBirimi}</span>
-              </div>
-            )}
-            <div className="flex justify-end gap-8 text-base">
-              <span className="font-semibold">Genel Toplam</span>
-              <span className="font-bold w-28 text-right">{fmt(toplamlar.toplamTutar + toplamlar.kdvTutari)} {paraBirimi}</span>
-            </div>
-          </div>
+          <FaturaIndirimAlani
+            indirimTipi={indirimTipi}
+            indirimDegeri={indirimDegeri}
+            paraBirimi={paraBirimi}
+            ozet={ozet}
+            onIndirimTipiChange={setIndirimTipi}
+            onIndirimDegeriChange={setIndirimDegeri}
+          />
         </CardContent>
       </Card>
 

@@ -324,6 +324,16 @@ export default function FaturaDetay() {
               <span className="text-muted-foreground">Ara Toplam</span>
               <span className="w-32 text-right">{fmt(fatura.toplamTutar, fatura.paraBirimi)}</span>
             </div>
+            {(fatura.indirimTutari ?? 0) > 0 && (
+              <div className="flex justify-end gap-8 text-destructive" data-testid="row-fatura-indirim">
+                <span>
+                  {fatura.indirimTipi === "yuzde"
+                    ? `İndirim (%${fatura.indirimDegeri ?? 0})`
+                    : "İndirim"}
+                </span>
+                <span className="w-32 text-right font-medium">-{fmt(fatura.indirimTutari ?? 0, fatura.paraBirimi)}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-8">
               <span className="text-muted-foreground">KDV</span>
               <span className="w-32 text-right">{fmt(fatura.kdvTutari, fatura.paraBirimi)}</span>

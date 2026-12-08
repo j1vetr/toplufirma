@@ -6,6 +6,7 @@ import { requireYazma, sirketErisimKontrol, sirketlerFiltrele, firmaYazmaDenetim
 import nodemailer from "nodemailer";
 import { tahsilatEslesmeleri } from "@workspace/db";
 import { finansKilidi, faturaOdenenKurus, faturaDurumuHesapla } from "../utils/faturaTahsilat";
+import { faturaTutarHesapla } from "../utils/faturaHesapla";
 import { epostaAlicilari } from "../lib/epostaAlicilari";
 import { emailSablonuOlustur } from "../lib/emailSablonu";
 import { faturaNoTahsisEt } from "../lib/faturaNo";
@@ -65,7 +66,7 @@ router.get("/faturalar", async (req, res) => {
 
 router.post("/faturalar", requireYazma, async (req, res) => {
   try {
-    const { catiFirmaId, bagliFirmaId, grupFirmaId, gemiId, faturaSerisiId, faturaAdi, faturaTarihi, vadeTarihi, paraBirimi, notlar, aciklama, kalemler, tekrarlat, manuelFaturaNo, durumOverride } = req.body;
+    const { catiFirmaId, bagliFirmaId, grupFirmaId, gemiId, faturaSerisiId, faturaAdi, faturaTarihi, vadeTarihi, paraBirimi, indirimTipi, indirimDegeri, notlar, aciklama, kalemler, tekrarlat, manuelFaturaNo, durumOverride } = req.body;
     req.log.info({ catiFirmaId, bagliFirmaId, grupFirmaId, gemiId, faturaTarihi, vadeTarihi, kalemSayisi: kalemler?.length }, "[fatura-yeni] body alındı");
     if (!catiFirmaId || !bagliFirmaId || !faturaTarihi || !vadeTarihi || !kalemler?.length) {
       req.log.warn({ catiFirmaId, bagliFirmaId, faturaTarihi, vadeTarihi, kalemSayisi: kalemler?.length }, "[fatura-yeni] zorunlu alan eksik");
@@ -109,14 +110,15 @@ router.post("/faturalar", requireYazma, async (req, res) => {
         res.status(400).json({ error: "Belirtilen fatura serisi bu firmaya ait değil" }); return;
       }
     }
-    let toplamTutar = 0, kdvTutari = 0;
-    const kalemRows: { aciklama: string; birim: string; miktar: string; birimFiyat: string; kdvOrani: string; araToplam: string; kdvTutari: string; genelToplam: string }[] = [];
-    for (const k of kalemler as { aciklama: string; miktar: number; birimFiyat: number; kdvOrani: number; birim?: string }[]) {
-      const ara = k.miktar * k.birimFiyat;
-      const kdv = ara * (k.kdvOrani / 100);
-      toplamTutar += ara; kdvTutari += kdv;
-      kalemRows.push({ aciklama: k.aciklama, birim: k.birim ?? "Pcs", miktar: String(k.miktar), birimFiyat: String(k.birimFiyat), kdvOrani: String(k.kdvOrani), araToplam: String(ara), kdvTutari: String(kdv), genelToplam: String(ara + kdv) });
+    const hesapSonucu = faturaTutarHesapla(
+      kalemler as { aciklama: string; miktar: number; birimFiyat: number; kdvOrani: number; birim?: string }[],
+      indirimTipi,
+      indirimDegeri,
+    );
+    if (!hesapSonucu.ok) {
+      res.status(400).json({ error: hesapSonucu.error }); return;
     }
+    const hesap = hesapSonucu.data;
 
     // Numara tahsisi ve fatura eklemesi tek transaction'da: seri sayacı atomik
     // artırılır, count+1 advisory lock altında hesaplanır; tüm fatura yazarları
@@ -129,11 +131,17 @@ router.post("/faturalar", requireYazma, async (req, res) => {
         catiFirmaId, bagliFirmaId, grupFirmaId: grupFirmaId ? Number(grupFirmaId) : null,
         gemiId: gemiId ?? null, faturaSerisiId: tahsis.faturaSerisiId,
         faturaNo: tahsis.faturaNo, faturaAdi: faturaAdi ?? null, faturaTarihi, vadeTarihi, paraBirimi: paraBirimi ?? "USD",
-        durum: faturaOlusturmaDurumu, toplamTutar: String(toplamTutar), kdvTutari: String(kdvTutari),
-        genelToplam: String(toplamTutar + kdvTutari), notlar, aciklama,
+        durum: faturaOlusturmaDurumu,
+        toplamTutar: hesap.toplamTutar,
+        indirimTipi: hesap.indirimTipi,
+        indirimDegeri: hesap.indirimDegeriStr,
+        indirimTutari: hesap.indirimTutari,
+        kdvTutari: hesap.kdvTutari,
+        genelToplam: hesap.genelToplam,
+        notlar, aciklama,
       }).returning();
 
-      for (const k of kalemRows) {
+      for (const k of hesap.kalemRows) {
         await tx.insert(faturaKalemleri).values({ faturaId: f.id, ...k });
       }
       // "Ödendi" olarak oluşturulan fatura da tahsilat kaydı olmadan kalmasın.
@@ -308,6 +316,7 @@ router.get("/faturalar/excel", async (req, res) => {
       { header: "Vade Tarihi", key: "vadeTarihi", width: 14 },
       { header: "Para Birimi", key: "paraBirimi", width: 12 },
       { header: "Toplam Tutar", key: "toplamTutar", width: 14 },
+      { header: "İndirim", key: "indirimTutari", width: 12 },
       { header: "KDV", key: "kdvTutari", width: 12 },
       { header: "Genel Toplam", key: "genelToplam", width: 14 },
       { header: "Durum", key: "durum", width: 14 },
@@ -322,6 +331,7 @@ router.get("/faturalar/excel", async (req, res) => {
         bagliFirmaAd: bagliAds[r.f.bagliFirmaId ?? 0] ?? null,
         gemiAd: r.gemiAd, faturaTarihi: r.f.faturaTarihi, vadeTarihi: r.f.vadeTarihi,
         paraBirimi: r.f.paraBirimi, toplamTutar: Number(r.f.toplamTutar),
+        indirimTutari: Number(r.f.indirimTutari ?? 0),
         kdvTutari: Number(r.f.kdvTutari), genelToplam: Number(r.f.genelToplam),
         durum: r.f.durum, aciklama: r.f.aciklama,
       });
@@ -555,6 +565,19 @@ router.get("/faturalar/:id/pdf", async (req, res) => {
                 widths: ["*", "auto"],
                 body: [
                   [{ text: "Subtotal:", color: "#555" }, { text: `${Number(f.toplamTutar).toFixed(2)} ${f.paraBirimi}`, alignment: "right" as const }],
+                  ...(Number(f.indirimTutari ?? 0) > 0 ? [[
+                    {
+                      text: f.indirimTipi === "yuzde"
+                        ? `Discount (${Number(f.indirimDegeri)}%):`
+                        : "Discount:",
+                      color: "#b91c1c",
+                    },
+                    {
+                      text: `-${Number(f.indirimTutari).toFixed(2)} ${f.paraBirimi}`,
+                      alignment: "right" as const,
+                      color: "#b91c1c",
+                    },
+                  ]] : []),
                   ...(kalemler.every(k => Number(k.kdvOrani) === 0) ? [] : [[{ text: "VAT Amount:", color: "#555" }, { text: `${Number(f.kdvTutari).toFixed(2)} ${f.paraBirimi}`, alignment: "right" as const }]]),
                   [{ text: "Grand Total:", bold: true }, { text: `${Number(f.genelToplam).toFixed(2)} ${f.paraBirimi}`, alignment: "right" as const, bold: true }],
                   [{ text: "Paid:", color: "#555" }, { text: `${odenen.toFixed(2)} ${f.paraBirimi}`, alignment: "right" as const }],
@@ -657,30 +680,22 @@ router.put("/faturalar/:id", requireYazma, async (req, res) => {
       res.status(400).json({ error: "Ödenmiş veya iptal edilmiş fatura düzenlenemez" }); return;
     }
 
-    const { bagliFirmaId, grupFirmaId, gemiId, faturaAdi, faturaTarihi, vadeTarihi, paraBirimi, notlar, aciklama, kalemler: kalemlerInput } = req.body;
+    const { bagliFirmaId, grupFirmaId, gemiId, faturaAdi, faturaTarihi, vadeTarihi, paraBirimi, indirimTipi, indirimDegeri, notlar, aciklama, kalemler: kalemlerInput } = req.body;
     if (!faturaTarihi || !vadeTarihi) { res.status(400).json({ error: "Fatura tarihi ve vade tarihi zorunludur" }); return; }
     if (!Array.isArray(kalemlerInput) || kalemlerInput.length === 0) { res.status(400).json({ error: "En az bir kalem zorunludur" }); return; }
 
-    let toplamTutar = 0;
-    let kdvToplam = 0;
-    const kalemlerHazir = (kalemlerInput as { aciklama: string; birim?: string; miktar: number; birimFiyat: number; kdvOrani: number }[]).map(k => {
-      const ara = Number(k.miktar) * Number(k.birimFiyat);
-      const kdv = ara * (Number(k.kdvOrani) / 100);
-      toplamTutar += ara;
-      kdvToplam += kdv;
-      return {
-        faturaId: id,
-        aciklama: k.aciklama,
-        birim: k.birim || "Pcs",
-        miktar: String(k.miktar),
-        birimFiyat: String(k.birimFiyat),
-        kdvOrani: String(k.kdvOrani),
-        araToplam: ara.toFixed(2),
-        kdvTutari: kdv.toFixed(2),
-        genelToplam: (ara + kdv).toFixed(2),
-      };
-    });
-    const genelToplam = toplamTutar + kdvToplam;
+    const effectiveIndirimTipi = indirimTipi === undefined && indirimDegeri === undefined ? existing.indirimTipi : indirimTipi;
+    const effectiveIndirimDegeri = indirimTipi === undefined && indirimDegeri === undefined ? existing.indirimDegeri : indirimDegeri;
+    const hesapSonucu = faturaTutarHesapla(
+      kalemlerInput as { aciklama: string; birim?: string; miktar: number; birimFiyat: number; kdvOrani: number }[],
+      effectiveIndirimTipi,
+      effectiveIndirimDegeri,
+    );
+    if (!hesapSonucu.ok) {
+      res.status(400).json({ error: hesapSonucu.error }); return;
+    }
+    const hesap = hesapSonucu.data;
+    const kalemlerHazir = hesap.kalemRows.map(k => ({ faturaId: id, ...k }));
 
     const hata = await db.transaction(async tx => {
       await finansKilidi(tx, existing.catiFirmaId);
@@ -690,7 +705,7 @@ router.put("/faturalar/:id", requireYazma, async (req, res) => {
       if (paid > 0 && ((bagliFirmaId != null && Number(bagliFirmaId) !== current.bagliFirmaId) || (paraBirimi && paraBirimi !== current.paraBirimi))) {
         return "Ödemesi olan faturanın bağlı firması veya para birimi değiştirilemez. Önce ödeme bağlantılarını kaldırın.";
       }
-      if (Math.round(genelToplam * 100) < paid) return "Fatura toplamı ödenen tutardan az olamaz";
+      if (hesap.genelToplamKurus < paid) return "Fatura toplamı ödenen tutardan az olamaz";
       await tx.update(faturalar).set({
       ...(bagliFirmaId != null ? { bagliFirmaId: Number(bagliFirmaId) } : {}),
       grupFirmaId: grupFirmaId != null ? Number(grupFirmaId) : null,
@@ -701,9 +716,12 @@ router.put("/faturalar/:id", requireYazma, async (req, res) => {
       paraBirimi: paraBirimi || existing.paraBirimi,
       notlar: notlar || null,
       aciklama: aciklama || null,
-      toplamTutar: toplamTutar.toFixed(2),
-      kdvTutari: kdvToplam.toFixed(2),
-      genelToplam: genelToplam.toFixed(2),
+      toplamTutar: hesap.toplamTutar,
+      indirimTipi: hesap.indirimTipi,
+      indirimDegeri: hesap.indirimDegeriStr,
+      indirimTutari: hesap.indirimTutari,
+      kdvTutari: hesap.kdvTutari,
+      genelToplam: hesap.genelToplam,
     }).where(eq(faturalar.id, id));
 
       await tx.delete(faturaKalemleri).where(eq(faturaKalemleri.faturaId, id));
@@ -967,7 +985,11 @@ function formatFatura(
     gemiId: f.gemiId, gemiAd: gemiAd ?? null,
     faturaNo: f.faturaNo, faturaAdi: f.faturaAdi, faturaTarihi: f.faturaTarihi, vadeTarihi: f.vadeTarihi,
     paraBirimi: f.paraBirimi, durum: f.durum,
-    toplamTutar: Number(f.toplamTutar), kdvTutari: Number(f.kdvTutari),
+    toplamTutar: Number(f.toplamTutar),
+    indirimTipi: (f.indirimTipi ?? "yok") as "yok" | "tutar" | "yuzde",
+    indirimDegeri: Number(f.indirimDegeri ?? 0),
+    indirimTutari: Number(f.indirimTutari ?? 0),
+    kdvTutari: Number(f.kdvTutari),
     genelToplam: genel, odenenTutar: odenen, kalanTutar: Math.max(0, genel - odenen),
     notlar: f.notlar, aciklama: f.aciklama, olusturmaTarihi: f.olusturmaTarihi,
   };

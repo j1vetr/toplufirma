@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { FaturaDurum } from './faturaDurum';
+import type { FaturaIndirimTipi } from './faturaIndirimTipi';
 
 export interface Fatura {
   id: number;
@@ -31,6 +32,9 @@ export interface Fatura {
   paraBirimi: string;
   durum: FaturaDurum;
   toplamTutar: number;
+  indirimTipi?: FaturaIndirimTipi;
+  indirimDegeri?: number;
+  indirimTutari?: number;
   kdvTutari: number;
   genelToplam: number;
   odenenTutar?: number;
