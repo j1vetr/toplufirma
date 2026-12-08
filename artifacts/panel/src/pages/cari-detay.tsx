@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { hesapParaBirimleri } from "@/lib/banka-para-birimleri";
 import { CariFaturaOdemeSecimi } from "@/components/cari-fatura-odeme-secimi";
 import { useCariFaturaOdemesi } from "@/hooks/use-cari-fatura-odemesi";
+import { EpostaAliciInput } from "@/components/eposta-alici-input";
 
 interface CariKalem {
   id: string;
@@ -120,12 +121,16 @@ export default function CariDetay() {
 
   const [gonderiModal, setGonderiModal] = useState(false);
   const [gonderiEposta, setGonderiEposta] = useState("");
+  const [gonderiTaslak, setGonderiTaslak] = useState("");
+  const [gonderiHata, setGonderiHata] = useState(false);
   const [gonderiMesaj, setGonderiMesaj] = useState("");
   const [gonderiyor, setGonderiyor] = useState(false);
   const [aktifPb, setAktifPb] = useState<string | null>(null);
 
   const [emailModal, setEmailModal] = useState(false);
   const [emailAlici, setEmailAlici] = useState("");
+  const [emailAliciTaslak, setEmailAliciTaslak] = useState("");
+  const [emailAliciHata, setEmailAliciHata] = useState(false);
   const [emailKonu, setEmailKonu] = useState("");
   const [emailMesaj, setEmailMesaj] = useState("");
   const [emailFaturaId, setEmailFaturaId] = useState("none");
@@ -245,12 +250,16 @@ export default function CariDetay() {
 
   function openGonderiModal() {
     setGonderiEposta(detay?.firma.eposta ?? "");
+    setGonderiTaslak("");
+    setGonderiHata(false);
     setGonderiMesaj("");
     setGonderiModal(true);
   }
 
   function openEmailModal() {
     setEmailAlici(detay?.firma.eposta ?? "");
+    setEmailAliciTaslak("");
+    setEmailAliciHata(false);
     setEmailKonu("");
     setEmailMesaj("");
     setEmailFaturaId("none");
@@ -258,7 +267,8 @@ export default function CariDetay() {
   }
 
   async function ekstreGonder() {
-    if (!gonderiEposta.trim()) return;
+    const hedef = [gonderiEposta, gonderiTaslak].filter(s => s.trim()).join(", ");
+    if (!hedef || gonderiHata) return;
     setGonderiyor(true);
     try {
       const token = localStorage.getItem("panel_token") ?? "";
@@ -266,7 +276,7 @@ export default function CariDetay() {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          aliciEposta: gonderiEposta.trim(),
+          aliciEposta: hedef,
           mesaj: gonderiMesaj.trim() || undefined,
           baslangic: aktifBaslangic || undefined,
           bitis: aktifBitis || undefined,
@@ -288,7 +298,8 @@ export default function CariDetay() {
   }
 
   async function cariEmailGonder() {
-    if (!emailAlici.trim() || !emailKonu.trim()) return;
+    const hedef = [emailAlici, emailAliciTaslak].filter(s => s.trim()).join(", ");
+    if (!hedef || emailAliciHata || !emailKonu.trim()) return;
     setEmailGonderiyor(true);
     try {
       const token = localStorage.getItem("panel_token") ?? "";
@@ -296,7 +307,7 @@ export default function CariDetay() {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          aliciEposta: emailAlici.trim(),
+          aliciEposta: hedef,
           konu: emailKonu.trim(),
           mesaj: emailMesaj.trim() || undefined,
           faturaId: emailFaturaId !== "none" ? Number(emailFaturaId) : undefined,
@@ -976,12 +987,15 @@ export default function CariDetay() {
           </DialogHeader>
           <div className="py-1 space-y-4">
             <div className="space-y-1.5">
-              <Label>Alıcı E-posta <span className="text-destructive">*</span></Label>
-              <Input
-                type="email"
+              <Label htmlFor="ekstre-alicilar">Alıcı E-postaları <span className="text-destructive">*</span></Label>
+              <EpostaAliciInput
+                id="ekstre-alicilar"
                 value={gonderiEposta}
-                onChange={e => setGonderiEposta(e.target.value)}
+                onChange={setGonderiEposta}
+                onDraftChange={(draft, err) => { setGonderiTaslak(draft); setGonderiHata(err); }}
                 placeholder="ornek@firma.com"
+                disabled={gonderiyor}
+                data-testid="ekstre-alici"
               />
             </div>
             {(aktifBaslangic || aktifBitis) && (
@@ -1007,7 +1021,7 @@ export default function CariDetay() {
             <Button variant="outline" onClick={() => setGonderiModal(false)} disabled={gonderiyor}>
               İptal
             </Button>
-            <Button onClick={ekstreGonder} disabled={!gonderiEposta.trim() || gonderiyor}>
+            <Button onClick={ekstreGonder} disabled={(!gonderiEposta.trim() && !gonderiTaslak.trim()) || gonderiHata || gonderiyor}>
               {gonderiyor
                 ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Gönderiliyor…</>
                 : <><Send className="mr-1 h-4 w-4" />Gönder</>}
@@ -1021,17 +1035,20 @@ export default function CariDetay() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Send className="h-4 w-4" />
-              E-posta Gönder — {firma.ad}
+              E-posta Gönder - {firma.ad}
             </DialogTitle>
           </DialogHeader>
           <div className="py-1 space-y-4">
             <div className="space-y-1.5">
-              <Label>Alıcı E-posta <span className="text-destructive">*</span></Label>
-              <Input
-                type="email"
+              <Label htmlFor="cari-email-alicilar">Alıcı E-postaları <span className="text-destructive">*</span></Label>
+              <EpostaAliciInput
+                id="cari-email-alicilar"
                 value={emailAlici}
-                onChange={e => setEmailAlici(e.target.value)}
+                onChange={setEmailAlici}
+                onDraftChange={(draft, err) => { setEmailAliciTaslak(draft); setEmailAliciHata(err); }}
                 placeholder="ornek@firma.com"
+                disabled={emailGonderiyor}
+                data-testid="cari-email-alici"
               />
             </div>
             <div className="space-y-1.5">
@@ -1060,7 +1077,7 @@ export default function CariDetay() {
                     <SelectItem value="none">Ek yok</SelectItem>
                     {faturaKalemleri.map(k => (
                       <SelectItem key={k.faturaId} value={String(k.faturaId)}>
-                        {k.aciklama} — {fmt(k.borc)} {k.paraBirimi}
+                        {k.aciklama} - {fmt(k.borc)} {k.paraBirimi}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1074,7 +1091,7 @@ export default function CariDetay() {
             </Button>
             <Button
               onClick={cariEmailGonder}
-              disabled={!emailAlici.trim() || !emailKonu.trim() || emailGonderiyor}
+              disabled={(!emailAlici.trim() && !emailAliciTaslak.trim()) || emailAliciHata || !emailKonu.trim() || emailGonderiyor}
             >
               {emailGonderiyor
                 ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Gönderiliyor…</>

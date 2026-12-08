@@ -6,6 +6,7 @@ import { sirketErisimKontrol, requireYazma, firmaYazmaDenetimi } from "../middle
 import { gorunurBagliFirmaIds } from "../utils/gorunurluk";
 import { hesaplaParaBirimiBakiyeleri } from "../utils/cariBakiye";
 import { ekstreGemiAciklamalari } from "../utils/ekstreAciklamasi";
+import { epostaAlicilari } from "../lib/epostaAlicilari";
 import { createRequire } from "node:module";
 import path from "node:path";
 import nodemailer from "nodemailer";
@@ -1248,7 +1249,13 @@ router.post("/cariler/:bagliFirmaId/send-ekstre", requireYazma, async (req, res)
       aliciEposta: string; mesaj?: string; baslangic?: string; bitis?: string;
     };
 
-    if (!aliciEposta?.trim()) { res.status(400).json({ error: "Alıcı e-posta adresi gerekli" }); return; }
+    let alicilar: string[];
+    try {
+      alicilar = epostaAlicilari(aliciEposta);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Geçersiz alıcı adresi" });
+      return;
+    }
 
     const [bagliFirma] = await db.select().from(firmalar).where(eq(firmalar.id, bagliFirmaId));
     if (!bagliFirma || bagliFirma.tip !== "bagli") { res.status(404).json({ error: "Cari bulunamadı" }); return; }
@@ -1359,7 +1366,7 @@ router.post("/cariler/:bagliFirmaId/send-ekstre", requireYazma, async (req, res)
     const dosyaAdi = `ekstre-${safeName}.pdf`;
     await transporter.sendMail({
       from:        `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to:          aliciEposta.trim(),
+      to:          alicilar,
       subject,
       html,
       text,
@@ -1369,12 +1376,12 @@ router.post("/cariler/:bagliFirmaId/send-ekstre", requireYazma, async (req, res)
     await db.insert(gonderiGecmisi).values({
       kayitTipi:           "ekstre",
       kayitId:             bagliFirmaId,
-      aliciEposta:         aliciEposta.trim(),
+      aliciEposta:         alicilar.join(", "),
       gonderenKullaniciId: req.kullanici?.id ?? null,
       gonderenAd:          req.kullanici?.ad ?? null,
     });
 
-    res.json({ mesaj: `Ekstre ${aliciEposta.trim()} adresine gönderildi` });
+    res.json({ mesaj: `Ekstre ${alicilar.join(", ")} adresine gönderildi` });
   } catch (err) {
     console.error("[cariler/send-ekstre] error:", err);
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });
@@ -1391,7 +1398,13 @@ router.post("/cariler/:bagliFirmaId/email", requireYazma, async (req, res) => {
       faturaId?: number;
     };
 
-    if (!aliciEposta?.trim()) { res.status(400).json({ error: "Alıcı e-posta adresi gerekli" }); return; }
+    let alicilar: string[];
+    try {
+      alicilar = epostaAlicilari(aliciEposta);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Geçersiz alıcı adresi" });
+      return;
+    }
     if (!konu?.trim()) { res.status(400).json({ error: "Konu gerekli" }); return; }
 
     const [bagliFirma] = await db.select().from(firmalar).where(eq(firmalar.id, bagliFirmaId));
@@ -1479,7 +1492,7 @@ router.post("/cariler/:bagliFirmaId/email", requireYazma, async (req, res) => {
 
     await transporter.sendMail({
       from:        `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to:          aliciEposta.trim(),
+      to:          alicilar,
       subject:     konu.trim(),
       html,
       text,
@@ -1489,12 +1502,12 @@ router.post("/cariler/:bagliFirmaId/email", requireYazma, async (req, res) => {
     await db.insert(gonderiGecmisi).values({
       kayitTipi:           "cari_email",
       kayitId:             bagliFirmaId,
-      aliciEposta:         aliciEposta.trim(),
+      aliciEposta:         alicilar.join(", "),
       gonderenKullaniciId: req.kullanici?.id ?? null,
       gonderenAd:          req.kullanici?.ad ?? null,
     });
 
-    res.json({ mesaj: `E-posta ${aliciEposta.trim()} adresine gönderildi` });
+    res.json({ mesaj: `E-posta ${alicilar.join(", ")} adresine gönderildi` });
   } catch (err) {
     console.error("[cariler/email] error:", err);
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });

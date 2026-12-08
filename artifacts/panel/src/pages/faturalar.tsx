@@ -10,6 +10,7 @@ import {
 } from "@workspace/api-client-react";
 import type { Fatura } from "@workspace/api-client-react";
 import OdemeModal from "@/components/odeme-modal";
+import { EpostaAliciInput } from "@/components/eposta-alici-input";
 import { useSirket } from "@/contexts/sirket-context";
 import { useYetki } from "@/hooks/use-yetki";
 import { Button } from "@/components/ui/button";
@@ -109,6 +110,8 @@ export default function Faturalar() {
   const [gonderModal, setGonderModal] = useState(false);
   const [gonderFaturaId, setGonderFaturaId] = useState<number | null>(null);
   const [aliciAdres, setAliciAdres] = useState("");
+  const [aliciTaslak, setAliciTaslak] = useState("");
+  const [aliciHata, setAliciHata] = useState(false);
   const [aliciAd, setAliciAd] = useState("");
   const [gonderiyor, setGonderiyor] = useState(false);
   const [aliciYukleniyor, setAliciYukleniyor] = useState(false);
@@ -196,10 +199,20 @@ export default function Faturalar() {
     setOdemeModal(true);
   }
 
+  function gonderModalKapat() {
+    setGonderModal(false);
+    setAliciAdres("");
+    setAliciAd("");
+    setAliciTaslak("");
+    setAliciHata(false);
+  }
+
   async function gonderPenceresiAc(fatura: Fatura) {
     setAliciYukleniyor(true);
     setAliciAdres("");
     setAliciAd("");
+    setAliciTaslak("");
+    setAliciHata(false);
     try {
       const guncelFatura = await getFatura(fatura.id);
       setAliciAdres(guncelFatura.bagliFirmaEposta ?? "");
@@ -214,19 +227,20 @@ export default function Faturalar() {
   }
 
   async function gonderFatura() {
-    if (!gonderFaturaId || !aliciAdres) return;
+    const hedef = [aliciAdres, aliciTaslak].filter(s => s.trim()).join(", ");
+    if (!gonderFaturaId || !hedef || aliciHata) return;
     setGonderiyor(true);
     try {
       const token = localStorage.getItem("panel_token");
       const resp = await fetch(`${apiBase()}/faturalar/${gonderFaturaId}/gonder`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ aliciAdres, aliciAd: aliciAd || undefined }),
+        body: JSON.stringify({ aliciAdres: hedef, aliciAd: aliciAd || undefined }),
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error ?? "Gönderim başarısız");
       setGonderModal(false);
-      setAliciAdres(""); setAliciAd("");
+      setAliciAdres(""); setAliciAd(""); setAliciTaslak(""); setAliciHata(false);
       qc.invalidateQueries({ queryKey: ["gonderi-gecmisi-fatura"] });
       qc.invalidateQueries({ queryKey: ["fatura-gonderi-gecmisi", gonderFaturaId] });
       toast({ title: data.mesaj ?? "E-posta gönderildi" });
@@ -562,14 +576,21 @@ export default function Faturalar() {
 
       <OdemeModal open={odemeModal} onOpenChange={setOdemeModal} fatura={secilenFatura} />
 
-      <Dialog open={gonderModal} onOpenChange={o => { setGonderModal(o); if (!o) { setAliciAdres(""); setAliciAd(""); } }}>
+      <Dialog open={gonderModal} onOpenChange={o => { if (!o) gonderModalKapat(); else setGonderModal(true); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Faturayı E-posta ile Gönder</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="fatura-alicilar">Alıcı E-postaları *</Label>
-              <Input id="fatura-alicilar" type="text" inputMode="email" value={aliciAdres} onChange={e => setAliciAdres(e.target.value)} placeholder="musteri@firma.com, muhasebe@firma.com" />
-              <p className="text-xs text-muted-foreground">Kayıtlı adresi değiştirebilir veya virgülle ayırarak birden fazla adres ekleyebilirsiniz.</p>
+              <EpostaAliciInput
+                id="fatura-alicilar"
+                value={aliciAdres}
+                onChange={setAliciAdres}
+                onDraftChange={(draft, err) => { setAliciTaslak(draft); setAliciHata(err); }}
+                placeholder="musteri@firma.com"
+                disabled={gonderiyor}
+                data-testid="fatura-liste-alici"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Alıcı Ad</Label>
@@ -578,8 +599,8 @@ export default function Faturalar() {
             <p className="text-xs text-muted-foreground">Fatura PDF eki ile çatı firmanın SMTP ayarları üzerinden gönderilir.</p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setGonderModal(false)}>İptal</Button>
-            <Button onClick={gonderFatura} disabled={!aliciAdres || gonderiyor}>
+            <Button variant="outline" onClick={gonderModalKapat}>İptal</Button>
+            <Button onClick={gonderFatura} disabled={(!aliciAdres.trim() && !aliciTaslak.trim()) || aliciHata || gonderiyor}>
               {gonderiyor ? "Gönderiliyor..." : "Gönder"}
             </Button>
           </DialogFooter>

@@ -5,6 +5,7 @@ import { eq, and, sql, inArray } from "drizzle-orm";
 import { requireYazma, sirketErisimKontrol, sirketlerFiltrele, firmaYazmaDenetimi } from "../middleware/auth";
 import nodemailer from "nodemailer";
 import { emailSablonuOlustur } from "../lib/emailSablonu";
+import { epostaAlicilari } from "../lib/epostaAlicilari";
 import { faturaNoTahsisEt } from "../lib/faturaNo";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -268,7 +269,13 @@ router.post("/teklifler/:id/gonder", requireYazma, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { aliciAdres, aliciAd, konu, mesaj } = req.body as { aliciAdres?: string; aliciAd?: string; konu?: string; mesaj?: string };
-    if (!aliciAdres) { res.status(400).json({ error: "aliciAdres zorunludur" }); return; }
+    let alicilar: string[];
+    try {
+      alicilar = epostaAlicilari(aliciAdres);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Geçersiz alıcı adresi" });
+      return;
+    }
 
     const [row] = await db
       .select({
@@ -329,7 +336,7 @@ router.post("/teklifler/:id/gonder", requireYazma, async (req, res) => {
       durum: row.t.durum,
     };
     const { subject: autoSubject, html, text } = await emailSablonuOlustur(
-      firmaData, belgeData, { ad: aliciAd, eposta: aliciAdres }, mesaj,
+      firmaData, belgeData, { ad: aliciAd, eposta: alicilar.join(", ") }, mesaj,
     );
 
     const guvenlik = ayarlar.smtpGuvenlik ?? "starttls";
@@ -344,7 +351,7 @@ router.post("/teklifler/:id/gonder", requireYazma, async (req, res) => {
     const teklifNo = row.t.teklifNo;
     await transporter.sendMail({
       from: `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to: aliciAd ? `"${aliciAd}" <${aliciAdres}>` : aliciAdres,
+      to: aliciAd ? alicilar.map(address => ({ name: aliciAd, address })) : alicilar,
       subject: konu?.trim() ? konu : autoSubject,
       html,
       text,
@@ -359,12 +366,12 @@ router.post("/teklifler/:id/gonder", requireYazma, async (req, res) => {
     await db.insert(gonderiGecmisi).values({
       kayitTipi: "teklif",
       kayitId: id,
-      aliciEposta: aliciAdres,
+      aliciEposta: alicilar.join(", "),
       gonderenKullaniciId: req.kullanici?.id ?? null,
       gonderenAd: req.kullanici?.ad ?? null,
     });
 
-    res.json({ mesaj: `Teklif ${teklifNo} adresine gönderildi: ${aliciAdres}` });
+    res.json({ mesaj: `Teklif ${teklifNo} gönderildi: ${alicilar.join(", ")}` });
   } catch (err) {
     console.error("[teklif-gonder] error:", err);
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });

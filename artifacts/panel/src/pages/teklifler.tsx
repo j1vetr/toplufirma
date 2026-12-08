@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useYetki } from "@/hooks/use-yetki";
 import { useSirket } from "@/contexts/sirket-context";
+import { EpostaAliciInput } from "@/components/eposta-alici-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -165,6 +166,8 @@ export default function Teklifler() {
   const [donusturBagliFirmaId, setDonusturBagliFirmaId] = useState<string>("");
   const [gonderTeklif, setGonderTeklif] = useState<Teklif | null>(null);
   const [gonderEposta, setGonderEposta] = useState<string>("");
+  const [gonderEpostaTaslak, setGonderEpostaTaslak] = useState<string>("");
+  const [gonderEpostaHata, setGonderEpostaHata] = useState(false);
   const [gonderKonu, setGonderKonu] = useState<string>("");
   const [gonderMesaj, setGonderMesaj] = useState<string>("");
   const [gecmisAcik, setGecmisAcik] = useState(false);
@@ -365,6 +368,8 @@ export default function Teklifler() {
       toast({ title: "Teklif gönderildi", description: `${gonderTeklif?.teklifNo} teklifi e-posta ile gönderildi ve durumu güncellendi.` });
       setGonderTeklif(null);
       setGonderEposta("");
+      setGonderEpostaTaslak("");
+      setGonderEpostaHata(false);
       setGonderKonu("");
     },
     onError: (e: Error) => toast({ title: "Gönderme hatası", description: e.message, variant: "destructive" }),
@@ -598,8 +603,11 @@ export default function Teklifler() {
                         className="h-7 w-7 text-blue-600 hover:text-blue-700 hover:bg-blue-100"
                         title="E-posta ile Gönder"
                         onClick={() => {
+                          const aliciFirma = t.aliciFirmaId ? bagliFirmalar.find(f => f.id === t.aliciFirmaId) : undefined;
                           setGonderTeklif(t);
-                          setGonderEposta("");
+                          setGonderEposta(aliciFirma?.eposta ?? "");
+                          setGonderEpostaTaslak("");
+                          setGonderEpostaHata(false);
                           setGonderKonu(`Teklif ${t.teklifNo}`);
                         }}
                       >
@@ -932,7 +940,7 @@ export default function Teklifler() {
       </Dialog>
 
       {/* ── E-posta ile Gönder Dialog ── */}
-      <Dialog open={!!gonderTeklif} onOpenChange={o => { if (!o) { setGonderTeklif(null); setGecmisAcik(false); setGonderEposta(""); setGonderKonu(""); setGonderMesaj(""); } }}>
+      <Dialog open={!!gonderTeklif} onOpenChange={o => { if (!o) { setGonderTeklif(null); setGecmisAcik(false); setGonderEposta(""); setGonderEpostaTaslak(""); setGonderEpostaHata(false); setGonderKonu(""); setGonderMesaj(""); } }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>
@@ -947,12 +955,15 @@ export default function Teklifler() {
               <span className="font-medium text-foreground">{gonderTeklif?.teklifNo}</span> numaralı teklif PDF eki olarak gönderilecek. Gönderim sonrası durum otomatik olarak <strong>Gönderildi</strong> olarak güncellenir.
             </p>
             <div className="space-y-1.5">
-              <Label>Alıcı E-posta <span className="text-destructive">*</span></Label>
-              <Input
-                type="email"
-                placeholder="ornek@firma.com"
+              <Label htmlFor="teklif-alicilar">Alıcı E-postaları <span className="text-destructive">*</span></Label>
+              <EpostaAliciInput
+                id="teklif-alicilar"
                 value={gonderEposta}
-                onChange={e => setGonderEposta(e.target.value)}
+                onChange={setGonderEposta}
+                onDraftChange={(draft, err) => { setGonderEpostaTaslak(draft); setGonderEpostaHata(err); }}
+                placeholder="ornek@firma.com"
+                disabled={gonderMutasyon.isPending}
+                data-testid="teklif-alici"
               />
             </div>
             <div className="space-y-1.5">
@@ -1008,14 +1019,19 @@ export default function Teklifler() {
               <span className="ml-1.5">Önizle</span>
             </Button>
             <Button
-              disabled={!gonderEposta || gonderMutasyon.isPending}
-              onClick={() => gonderTeklif && gonderMutasyon.mutate({
-                id: gonderTeklif.id,
-                aliciAdres: gonderEposta,
-                aliciAd: gonderTeklif.aliciAd,
-                konu: gonderKonu || undefined,
-                mesaj: gonderMesaj || undefined,
-              })}
+              disabled={(!gonderEposta.trim() && !gonderEpostaTaslak.trim()) || gonderEpostaHata || gonderMutasyon.isPending}
+              onClick={() => {
+                const hedef = [gonderEposta, gonderEpostaTaslak].filter(s => s.trim()).join(", ");
+                if (gonderTeklif && hedef && !gonderEpostaHata) {
+                  gonderMutasyon.mutate({
+                    id: gonderTeklif.id,
+                    aliciAdres: hedef,
+                    aliciAd: gonderTeklif.aliciAd,
+                    konu: gonderKonu || undefined,
+                    mesaj: gonderMesaj || undefined,
+                  });
+                }
+              }}
             >
               <Mail className="mr-2 h-4 w-4" />
               {gonderMutasyon.isPending ? "Gönderiliyor…" : "Gönder"}
