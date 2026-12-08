@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FirmaSecici } from "@/components/firma-secici";
+import { GonderimDurumRozeti } from "@/components/eposta-gonderim-sonucu";
 import {
   Table,
   TableBody,
@@ -36,6 +37,10 @@ interface GonderiSatiri {
   aliciEposta: string;
   gonderenAd: string | null;
   gonderilmeTarihi: string;
+  durum?: string | null;
+  hataMesaji?: string | null;
+  kopyaEposta?: string | null;
+  mesajId?: string | null;
   catiFirmaId: number;
   catiFirmaAd: string | null;
 }
@@ -231,6 +236,7 @@ export default function GonderiGecmisi() {
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Gönderilme Tarihi</TableHead>
+                  <TableHead>Durum</TableHead>
                   <TableHead>Tür</TableHead>
                   <TableHead>Kayıt No</TableHead>
                   <TableHead>Alıcı E-posta</TableHead>
@@ -243,6 +249,9 @@ export default function GonderiGecmisi() {
                   <TableRow key={row.id}>
                     <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
                       {formatTarih(row.gonderilmeTarihi)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <GonderimDurumRozeti durum={row.durum} hataMesaji={row.hataMesaji} />
                     </TableCell>
                     <TableCell>
                       {row.kayitTipi === "fatura" ? (
@@ -266,9 +275,17 @@ export default function GonderiGecmisi() {
                       )}
                     </TableCell>
                     <TableCell className="text-sm">
-                      <div className="flex items-center gap-1.5">
-                        <Mail className="h-3 w-3 text-muted-foreground shrink-0" />
-                        {row.aliciEposta}
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <Mail className="h-3 w-3 text-muted-foreground shrink-0" />
+                          <span>{row.aliciEposta}</span>
+                        </div>
+                        {row.kopyaEposta && (
+                          <p className="text-xs text-muted-foreground">BCC: {row.kopyaEposta}</p>
+                        )}
+                        {row.hataMesaji && (
+                          <p className="text-xs text-destructive max-w-xs truncate" title={row.hataMesaji}>{row.hataMesaji}</p>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">

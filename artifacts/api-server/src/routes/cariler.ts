@@ -7,6 +7,7 @@ import { gorunurBagliFirmaIds } from "../utils/gorunurluk";
 import { hesaplaParaBirimiBakiyeleri } from "../utils/cariBakiye";
 import { ekstreGemiAciklamalari } from "../utils/ekstreAciklamasi";
 import { epostaAlicilari } from "../lib/epostaAlicilari";
+import { epostaGonderVeKaydet } from "../lib/epostaGonderim";
 import { createRequire } from "node:module";
 import path from "node:path";
 import nodemailer from "nodemailer";
@@ -1353,35 +1354,32 @@ router.post("/cariler/:bagliFirmaId/send-ekstre", requireYazma, async (req, res)
       catiFirma?.ad ?? "",
     ].join("\n");
 
-    const guvenlik = ayarlar.smtpGuvenlik ?? "starttls";
-    const transporter = nodemailer.createTransport({
-      host:       ayarlar.smtpHost,
-      port:       ayarlar.smtpPort ?? 587,
-      secure:     guvenlik === "ssl",
-      requireTLS: guvenlik === "starttls",
-      auth: { user: ayarlar.smtpKullanici, pass: ayarlar.smtpSifre },
-    });
-
     const safeName = bagliFirma.ad.replace(/[\\/:*?"<>|]/g, "-");
     const dosyaAdi = `ekstre-${safeName}.pdf`;
-    await transporter.sendMail({
-      from:        `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to:          alicilar,
-      subject,
-      html,
-      text,
-      attachments: [{ filename: dosyaAdi, content: pdfBuffer, contentType: "application/pdf" }],
-    });
+    const sonuc = await epostaGonderVeKaydet(
+      ayarlar,
+      {
+        to: alicilar,
+        subject,
+        html,
+        text,
+        attachments: [{ filename: dosyaAdi, content: pdfBuffer, contentType: "application/pdf" }],
+      },
+      {
+        kayitTipi: "ekstre",
+        kayitId: bagliFirmaId,
+        aliciEposta: alicilar.join(", "),
+        gonderenKullaniciId: req.kullanici?.id ?? null,
+        gonderenAd: req.kullanici?.ad ?? null,
+      },
+    );
 
-    await db.insert(gonderiGecmisi).values({
-      kayitTipi:           "ekstre",
-      kayitId:             bagliFirmaId,
-      aliciEposta:         alicilar.join(", "),
-      gonderenKullaniciId: req.kullanici?.id ?? null,
-      gonderenAd:          req.kullanici?.ad ?? null,
-    });
+    if (!sonuc.ok) {
+      res.status(502).json({ error: sonuc.hataMesaji ?? "E-posta gönderilemedi", ...sonuc });
+      return;
+    }
 
-    res.json({ mesaj: `Ekstre ${alicilar.join(", ")} adresine gönderildi` });
+    res.json({ mesaj: `Ekstre ${alicilar.join(", ")} adresine gönderildi`, ...sonuc });
   } catch (err) {
     console.error("[cariler/send-ekstre] error:", err);
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });
@@ -1481,33 +1479,30 @@ router.post("/cariler/:bagliFirmaId/email", requireYazma, async (req, res) => {
       catiFirma?.ad ?? "",
     ].join("\n");
 
-    const guvenlik = ayarlar.smtpGuvenlik ?? "starttls";
-    const transporter = nodemailer.createTransport({
-      host:       ayarlar.smtpHost,
-      port:       ayarlar.smtpPort ?? 587,
-      secure:     guvenlik === "ssl",
-      requireTLS: guvenlik === "starttls",
-      auth: { user: ayarlar.smtpKullanici, pass: ayarlar.smtpSifre },
-    });
+    const sonuc = await epostaGonderVeKaydet(
+      ayarlar,
+      {
+        to: alicilar,
+        subject: konu.trim(),
+        html,
+        text,
+        attachments,
+      },
+      {
+        kayitTipi: "cari_email",
+        kayitId: bagliFirmaId,
+        aliciEposta: alicilar.join(", "),
+        gonderenKullaniciId: req.kullanici?.id ?? null,
+        gonderenAd: req.kullanici?.ad ?? null,
+      },
+    );
 
-    await transporter.sendMail({
-      from:        `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to:          alicilar,
-      subject:     konu.trim(),
-      html,
-      text,
-      attachments,
-    });
+    if (!sonuc.ok) {
+      res.status(502).json({ error: sonuc.hataMesaji ?? "E-posta gönderilemedi", ...sonuc });
+      return;
+    }
 
-    await db.insert(gonderiGecmisi).values({
-      kayitTipi:           "cari_email",
-      kayitId:             bagliFirmaId,
-      aliciEposta:         alicilar.join(", "),
-      gonderenKullaniciId: req.kullanici?.id ?? null,
-      gonderenAd:          req.kullanici?.ad ?? null,
-    });
-
-    res.json({ mesaj: `E-posta ${alicilar.join(", ")} adresine gönderildi` });
+    res.json({ mesaj: `E-posta ${alicilar.join(", ")} adresine gönderildi`, ...sonuc });
   } catch (err) {
     console.error("[cariler/email] error:", err);
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });

@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { faturalar, faturaKalemleri, firmalar, gemiler, odemeler, faturaSerileri, bankaHesaplari, firmaEpostaAyarlari, tekrarlayanFaturalar, tekrarlayanFaturaKalemleri, gonderiGecmisi } from "@workspace/db";
-import { eq, sql, and } from "drizzle-orm";
+import { eq, sql, and, desc } from "drizzle-orm";
 import { requireYazma, sirketErisimKontrol, sirketlerFiltrele, firmaYazmaDenetimi } from "../middleware/auth";
-import nodemailer from "nodemailer";
 import { tahsilatEslesmeleri } from "@workspace/db";
 import { finansKilidi, faturaOdenenKurus, faturaDurumuHesapla } from "../utils/faturaTahsilat";
 import { faturaTutarHesapla } from "../utils/faturaHesapla";
 import { epostaAlicilari } from "../lib/epostaAlicilari";
+import { epostaGonderVeKaydet } from "../lib/epostaGonderim";
 import { emailSablonuOlustur } from "../lib/emailSablonu";
 import { faturaNoTahsisEt } from "../lib/faturaNo";
 import { faturaDosyaAdi, pdfDisposition } from "../lib/faturaDosyaAdi";
@@ -770,7 +770,9 @@ router.delete("/faturalar/:id", requireYazma, async (req, res) => {
 router.post("/faturalar/:id/gonder", requireYazma, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { aliciAdres, aliciAd, konu, mesaj } = req.body as { aliciAdres?: string; aliciAd?: string; konu?: string; mesaj?: string };
+    const { aliciAdres, aliciAd, konu, mesaj, kendimeKopya } = req.body as {
+      aliciAdres?: string; aliciAd?: string; konu?: string; mesaj?: string; kendimeKopya?: boolean;
+    };
     let alicilar: string[];
     try {
       alicilar = epostaAlicilari(aliciAdres);
@@ -835,34 +837,43 @@ router.post("/faturalar/:id/gonder", requireYazma, async (req, res) => {
       firmaData, belgeData, { ad: aliciAd, eposta: alicilar.join(", ") }, mesaj,
     );
 
-    const guvenlik = ayarlar.smtpGuvenlik ?? "starttls";
-    const transporter = nodemailer.createTransport({
-      host: ayarlar.smtpHost,
-      port: ayarlar.smtpPort ?? 587,
-      secure: guvenlik === "ssl",
-      requireTLS: guvenlik === "starttls",
-      auth: { user: ayarlar.smtpKullanici, pass: ayarlar.smtpSifre },
-    });
-
     const faturaNo = row.f.faturaNo;
-    await transporter.sendMail({
-      from: `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to: alicilar.map(address => ({ name: aliciAd || "", address })),
-      subject: konu?.trim() ? konu : autoSubject,
-      html,
-      text,
-      attachments: [{ filename: `fatura-${faturaNo}.pdf`, content: pdfBuffer, contentType: "application/pdf" }],
-    });
+    const kopyaEposta =
+      kendimeKopya && ayarlar.gonderenAdres && !alicilar.some(a => a.toLowerCase() === ayarlar.gonderenAdres.toLowerCase())
+        ? ayarlar.gonderenAdres
+        : null;
 
-    await db.insert(gonderiGecmisi).values({
-      kayitTipi: "fatura",
-      kayitId: id,
-      aliciEposta: alicilar.join(", "),
-      gonderenKullaniciId: req.kullanici?.id ?? null,
-      gonderenAd: req.kullanici?.ad ?? null,
-    });
+    const sonuc = await epostaGonderVeKaydet(
+      ayarlar,
+      {
+        to: alicilar.map(address => ({ name: aliciAd || "", address })),
+        subject: konu?.trim() ? konu : autoSubject,
+        html,
+        text,
+        attachments: [{ filename: `fatura-${faturaNo}.pdf`, content: pdfBuffer, contentType: "application/pdf" }],
+      },
+      {
+        kayitTipi: "fatura",
+        kayitId: id,
+        aliciEposta: alicilar.join(", "),
+        gonderenKullaniciId: req.kullanici?.id ?? null,
+        gonderenAd: req.kullanici?.ad ?? null,
+        kopyaEposta,
+      },
+    );
 
-    res.json({ mesaj: `Fatura ${faturaNo} gönderildi: ${alicilar.join(", ")}` });
+    if (!sonuc.ok) {
+      res.status(502).json({
+        error: sonuc.hataMesaji ?? "E-posta gönderilemedi",
+        ...sonuc,
+      });
+      return;
+    }
+
+    res.json({
+      mesaj: `Fatura ${faturaNo} gönderildi: ${alicilar.join(", ")}`,
+      ...sonuc,
+    });
   } catch (err) {
     req.log.error({ err }, "Fatura e-posta gönderimi başarısız");
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });
@@ -930,13 +941,20 @@ router.get("/faturalar/:id/gonderi-gecmisi", async (req, res) => {
 
     const gecmis = await db.select().from(gonderiGecmisi)
       .where(and(eq(gonderiGecmisi.kayitTipi, "fatura"), eq(gonderiGecmisi.kayitId, id)))
-      .orderBy(gonderiGecmisi.gonderilmeTarihi);
+      .orderBy(desc(gonderiGecmisi.gonderilmeTarihi));
 
     res.json(gecmis.map(g => ({
       id: g.id,
       aliciEposta: g.aliciEposta,
       gonderenAd: g.gonderenAd,
       gonderilmeTarihi: g.gonderilmeTarihi,
+      durum: g.durum,
+      kabulEdilenler: g.kabulEdilenler,
+      reddedilenler: g.reddedilenler,
+      mesajId: g.mesajId,
+      smtpYanit: g.smtpYanit,
+      hataMesaji: g.hataMesaji,
+      kopyaEposta: g.kopyaEposta,
     })));
   } catch {
     res.status(500).json({ error: "Gönderim geçmişi alınamadı" });

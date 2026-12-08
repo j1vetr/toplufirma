@@ -154,4 +154,38 @@ describe.sequential("Teklif ve cari çoklu e-posta gönderimi", () => {
     expect(r.status).toBe(400);
     expect(sendMail).toHaveBeenCalledTimes(before);
   });
+
+  it("kendimeKopya açıkken gönderen adrese BCC ekler ve SMTP detaylarını kaydeder", async () => {
+    const before = sendMail.mock.calls.length;
+    sendMail.mockResolvedValueOnce({
+      accepted: ["alici@example.com", "satici@example.com"],
+      rejected: [],
+      messageId: "<test-msg-123@example.com>",
+      response: "250 2.0.0 OK",
+    });
+    const r = await request(app).post(`/api/faturalar/${faturaId}/gonder`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ aliciAdres: "alici@example.com", kendimeKopya: true });
+    expect(r.status).toBe(200);
+    expect(r.body.durum).toBe("gonderildi");
+    expect(r.body.kopyaEposta).toBe("satici@example.com");
+    expect(r.body.mesajId).toBe("<test-msg-123@example.com>");
+    expect(sendMail.mock.calls[before][0].bcc).toBe("satici@example.com");
+  });
+
+  it("SMTP hatası olduğunda başarısız kaydı geçmişe yazar ve 502 döner", async () => {
+    sendMail.mockRejectedValueOnce(new Error("550 5.1.1 User unknown"));
+    const r = await request(app).post(`/api/faturalar/${faturaId}/gonder`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ aliciAdres: "yok@example.com" });
+    expect(r.status).toBe(502);
+    expect(r.body.durum).toBe("basarisiz");
+    expect(r.body.hataMesaji).toContain("550 5.1.1 User unknown");
+
+    const gecmisResp = await request(app).get(`/api/faturalar/${faturaId}/gonderi-gecmisi`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(gecmisResp.status).toBe(200);
+    expect(gecmisResp.body[0].durum).toBe("basarisiz");
+    expect(gecmisResp.body[0].hataMesaji).toContain("550 5.1.1 User unknown");
+  });
 });

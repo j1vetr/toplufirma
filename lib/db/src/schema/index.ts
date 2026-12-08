@@ -323,12 +323,19 @@ export const kullaniciFirmalar = pgTable("kullanici_firmalar", {
 // ── Gönderim Geçmişi ──────────────────────────────────────────────────────
 export const gonderiGecmisi = pgTable("gonderi_gecmisi", {
   id: serial("id").primaryKey(),
-  kayitTipi: text("kayit_tipi").notNull(), // "teklif" | "fatura"
+  kayitTipi: text("kayit_tipi").notNull(), // "teklif" | "fatura" | "ekstre" | "cari_email"
   kayitId: integer("kayit_id").notNull(),
   aliciEposta: text("alici_eposta").notNull(),
   gonderenKullaniciId: integer("gonderen_kullanici_id").references(() => kullanicilar.id, { onDelete: "set null" }),
   gonderenAd: text("gonderen_ad"),
   gonderilmeTarihi: timestamp("gonderilme_tarihi").notNull().defaultNow(),
+  durum: text("durum").notNull().default("gonderildi"), // "gonderildi" | "kismi" | "basarisiz"
+  kabulEdilenler: text("kabul_edilenler"),
+  reddedilenler: text("reddedilenler"),
+  mesajId: text("mesaj_id"),
+  smtpYanit: text("smtp_yanit"),
+  hataMesaji: text("hata_mesaji"),
+  kopyaEposta: text("kopya_eposta"),
 });
 
 // ── Servis Kategorisi ─────────────────────────────────────────────────────

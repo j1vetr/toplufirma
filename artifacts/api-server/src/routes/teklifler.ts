@@ -6,6 +6,7 @@ import { requireYazma, sirketErisimKontrol, sirketlerFiltrele, firmaYazmaDenetim
 import nodemailer from "nodemailer";
 import { emailSablonuOlustur } from "../lib/emailSablonu";
 import { epostaAlicilari } from "../lib/epostaAlicilari";
+import { epostaGonderVeKaydet } from "../lib/epostaGonderim";
 import { faturaNoTahsisEt } from "../lib/faturaNo";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -268,7 +269,9 @@ router.delete("/teklifler/:id", requireYazma, async (req, res) => {
 router.post("/teklifler/:id/gonder", requireYazma, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { aliciAdres, aliciAd, konu, mesaj } = req.body as { aliciAdres?: string; aliciAd?: string; konu?: string; mesaj?: string };
+    const { aliciAdres, aliciAd, konu, mesaj, kendimeKopya } = req.body as {
+      aliciAdres?: string; aliciAd?: string; konu?: string; mesaj?: string; kendimeKopya?: boolean;
+    };
     let alicilar: string[];
     try {
       alicilar = epostaAlicilari(aliciAdres);
@@ -339,39 +342,48 @@ router.post("/teklifler/:id/gonder", requireYazma, async (req, res) => {
       firmaData, belgeData, { ad: aliciAd, eposta: alicilar.join(", ") }, mesaj,
     );
 
-    const guvenlik = ayarlar.smtpGuvenlik ?? "starttls";
-    const transporter = nodemailer.createTransport({
-      host: ayarlar.smtpHost,
-      port: ayarlar.smtpPort ?? 587,
-      secure: guvenlik === "ssl",
-      requireTLS: guvenlik === "starttls",
-      auth: { user: ayarlar.smtpKullanici, pass: ayarlar.smtpSifre },
-    });
-
     const teklifNo = row.t.teklifNo;
-    await transporter.sendMail({
-      from: `"${ayarlar.gonderenAd}" <${ayarlar.gonderenAdres}>`,
-      to: aliciAd ? alicilar.map(address => ({ name: aliciAd, address })) : alicilar,
-      subject: konu?.trim() ? konu : autoSubject,
-      html,
-      text,
-      attachments: [{ filename: `teklif-${teklifNo}.pdf`, content: pdfBuffer, contentType: "application/pdf" }],
-    });
+    const kopyaEposta =
+      kendimeKopya && ayarlar.gonderenAdres && !alicilar.some(a => a.toLowerCase() === ayarlar.gonderenAdres.toLowerCase())
+        ? ayarlar.gonderenAdres
+        : null;
+
+    const sonuc = await epostaGonderVeKaydet(
+      ayarlar,
+      {
+        to: aliciAd ? alicilar.map(address => ({ name: aliciAd, address })) : alicilar,
+        subject: konu?.trim() ? konu : autoSubject,
+        html,
+        text,
+        attachments: [{ filename: `teklif-${teklifNo}.pdf`, content: pdfBuffer, contentType: "application/pdf" }],
+      },
+      {
+        kayitTipi: "teklif",
+        kayitId: id,
+        aliciEposta: alicilar.join(", "),
+        gonderenKullaniciId: req.kullanici?.id ?? null,
+        gonderenAd: req.kullanici?.ad ?? null,
+        kopyaEposta,
+      },
+    );
+
+    if (!sonuc.ok) {
+      res.status(502).json({
+        error: sonuc.hataMesaji ?? "E-posta gönderilemedi",
+        ...sonuc,
+      });
+      return;
+    }
 
     await db.update(teklifler).set({
       durum: "gonderildi",
       guncellenmeTarihi: new Date(),
     }).where(eq(teklifler.id, id));
 
-    await db.insert(gonderiGecmisi).values({
-      kayitTipi: "teklif",
-      kayitId: id,
-      aliciEposta: alicilar.join(", "),
-      gonderenKullaniciId: req.kullanici?.id ?? null,
-      gonderenAd: req.kullanici?.ad ?? null,
+    res.json({
+      mesaj: `Teklif ${teklifNo} gönderildi: ${alicilar.join(", ")}`,
+      ...sonuc,
     });
-
-    res.json({ mesaj: `Teklif ${teklifNo} gönderildi: ${alicilar.join(", ")}` });
   } catch (err) {
     console.error("[teklif-gonder] error:", err);
     if (!res.headersSent) res.status(500).json({ error: "E-posta gönderilemedi" });

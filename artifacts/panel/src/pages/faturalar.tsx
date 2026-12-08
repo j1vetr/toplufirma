@@ -11,6 +11,7 @@ import {
 import type { Fatura } from "@workspace/api-client-react";
 import OdemeModal from "@/components/odeme-modal";
 import { EpostaAliciInput } from "@/components/eposta-alici-input";
+import { EpostaGonderimSonucu, type EpostaGonderimYanit } from "@/components/eposta-gonderim-sonucu";
 import { useSirket } from "@/contexts/sirket-context";
 import { useYetki } from "@/hooks/use-yetki";
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,8 @@ export default function Faturalar() {
   const [aliciTaslak, setAliciTaslak] = useState("");
   const [aliciHata, setAliciHata] = useState(false);
   const [aliciAd, setAliciAd] = useState("");
+  const [kendimeKopya, setKendimeKopya] = useState(false);
+  const [gonderimSonucu, setGonderimSonucu] = useState<EpostaGonderimYanit | null>(null);
   const [gonderiyor, setGonderiyor] = useState(false);
   const [aliciYukleniyor, setAliciYukleniyor] = useState(false);
   const [pdfIndiriyor, setPdfIndiriyor] = useState<number | null>(null);
@@ -130,7 +133,7 @@ export default function Faturalar() {
   const deleteFatura = useDeleteFatura();
   const topluDurumGuncelle = useTopluDurumGuncelle();
 
-  const { data: gonderiData = [] } = useQuery<{ kayitId: number; gonderilmeTarihi: string }[]>({
+  const { data: gonderiData = [] } = useQuery<{ kayitId: number; gonderilmeTarihi: string; durum?: string; hataMesaji?: string | null }[]>({
     queryKey: ["gonderi-gecmisi-fatura", aktifSirketId],
     queryFn: async () => {
       const token = localStorage.getItem("panel_token") ?? "";
@@ -146,9 +149,11 @@ export default function Faturalar() {
   });
 
   const gonderilmiFaturalar = useMemo(() => {
-    const map = new Map<number, string>();
+    const map = new Map<number, { tarih: string; durum: string; hataMesaji?: string | null }>();
     for (const g of gonderiData) {
-      if (!map.has(g.kayitId)) map.set(g.kayitId, g.gonderilmeTarihi);
+      if (!map.has(g.kayitId)) {
+        map.set(g.kayitId, { tarih: g.gonderilmeTarihi, durum: g.durum ?? "gonderildi", hataMesaji: g.hataMesaji });
+      }
     }
     return map;
   }, [gonderiData]);
@@ -205,6 +210,8 @@ export default function Faturalar() {
     setAliciAd("");
     setAliciTaslak("");
     setAliciHata(false);
+    setKendimeKopya(false);
+    setGonderimSonucu(null);
   }
 
   async function gonderPenceresiAc(fatura: Fatura) {
@@ -213,6 +220,8 @@ export default function Faturalar() {
     setAliciAd("");
     setAliciTaslak("");
     setAliciHata(false);
+    setKendimeKopya(false);
+    setGonderimSonucu(null);
     try {
       const guncelFatura = await getFatura(fatura.id);
       setAliciAdres(guncelFatura.bagliFirmaEposta ?? "");
@@ -230,22 +239,40 @@ export default function Faturalar() {
     const hedef = [aliciAdres, aliciTaslak].filter(s => s.trim()).join(", ");
     if (!gonderFaturaId || !hedef || aliciHata) return;
     setGonderiyor(true);
+    setGonderimSonucu(null);
     try {
       const token = localStorage.getItem("panel_token");
       const resp = await fetch(`${apiBase()}/faturalar/${gonderFaturaId}/gonder`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ aliciAdres: hedef, aliciAd: aliciAd || undefined }),
+        body: JSON.stringify({ aliciAdres: hedef, aliciAd: aliciAd || undefined, kendimeKopya }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error ?? "Gönderim başarısız");
-      setGonderModal(false);
-      setAliciAdres(""); setAliciAd(""); setAliciTaslak(""); setAliciHata(false);
+      const data = await resp.json().catch(() => ({}));
       qc.invalidateQueries({ queryKey: ["gonderi-gecmisi-fatura"] });
       qc.invalidateQueries({ queryKey: ["fatura-gonderi-gecmisi", gonderFaturaId] });
+      if (!resp.ok) {
+        setGonderimSonucu({
+          durum: "basarisiz",
+          hataMesaji: data.hataMesaji ?? data.error ?? "Gönderim başarısız",
+          reddedilenler: data.reddedilenler,
+        });
+        toast({ title: data.error ?? "Gönderim başarısız", variant: "destructive" });
+        return;
+      }
+      setGonderimSonucu({
+        durum: data.durum ?? "gonderildi",
+        mesaj: data.mesaj,
+        kabulEdilenler: data.kabulEdilenler,
+        reddedilenler: data.reddedilenler,
+        mesajId: data.mesajId,
+        smtpYanit: data.smtpYanit,
+        kopyaEposta: data.kopyaEposta,
+      });
       toast({ title: data.mesaj ?? "E-posta gönderildi" });
     } catch (err) {
-      toast({ title: err instanceof Error ? err.message : "Hata", variant: "destructive" });
+      const msg = err instanceof Error ? err.message : "Hata";
+      setGonderimSonucu({ durum: "basarisiz", hataMesaji: msg });
+      toast({ title: msg, variant: "destructive" });
     } finally {
       setGonderiyor(false);
     }
@@ -345,11 +372,33 @@ export default function Faturalar() {
               <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${DURUM_RENK[f.durum]}`}>{DURUM_ETIKET[f.durum]}</span>
               {vadesiGecmis && <span className="text-xs text-red-500 font-medium">Vadesi Geçmiş</span>}
               {gonderilmiFaturalar.has(f.id) && (() => {
-                const tarih = gonderilmiFaturalar.get(f.id)!;
-                const tarihStr = new Date(tarih).toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
+                const bilgi = gonderilmiFaturalar.get(f.id)!;
+                const tarihStr = new Date(bilgi.tarih).toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
+                if (bilgi.durum === "basarisiz") {
+                  return (
+                    <span
+                      title={`${tarihStr} tarihinde gönderim başarısız${bilgi.hataMesaji ? `: ${bilgi.hataMesaji}` : ""}`}
+                      className="text-xs text-destructive select-none cursor-default"
+                      aria-label="E-posta gönderim hatası"
+                    >
+                      ✉ Gönderim Hatası
+                    </span>
+                  );
+                }
+                if (bilgi.durum === "kismi") {
+                  return (
+                    <span
+                      title={`${tarihStr} tarihinde kısmi gönderildi${bilgi.hataMesaji ? `: ${bilgi.hataMesaji}` : ""}`}
+                      className="text-xs text-amber-600 select-none cursor-default"
+                      aria-label="E-posta kısmi gönderildi"
+                    >
+                      ✉ Kısmi Gönderildi
+                    </span>
+                  );
+                }
                 return (
                   <span
-                    title={`${tarihStr} tarihinde gönderildi`}
+                    title={`${tarihStr} tarihinde SMTP sunucusuna teslim edildi`}
                     className="text-xs text-blue-400 select-none cursor-default"
                     aria-label="E-posta gönderildi"
                   >
@@ -596,12 +645,24 @@ export default function Faturalar() {
               <Label>Alıcı Ad</Label>
               <Input value={aliciAd} onChange={e => setAliciAd(e.target.value)} placeholder="Firma / Kişi adı (opsiyonel)" />
             </div>
+            <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
+              <Checkbox
+                checked={kendimeKopya}
+                onCheckedChange={v => setKendimeKopya(Boolean(v))}
+                disabled={gonderiyor}
+                data-testid="checkbox-fatura-liste-bcc"
+              />
+              <span>Gönderen adrese gizli kopya (BCC) gönder</span>
+            </label>
+            <EpostaGonderimSonucu gonderiyor={gonderiyor} sonuc={gonderimSonucu} />
             <p className="text-xs text-muted-foreground">Fatura PDF eki ile çatı firmanın SMTP ayarları üzerinden gönderilir.</p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={gonderModalKapat}>İptal</Button>
+            <Button variant="outline" onClick={gonderModalKapat}>
+              {gonderimSonucu?.durum === "gonderildi" || gonderimSonucu?.durum === "kismi" ? "Kapat" : "İptal"}
+            </Button>
             <Button onClick={gonderFatura} disabled={(!aliciAdres.trim() && !aliciTaslak.trim()) || aliciHata || gonderiyor}>
-              {gonderiyor ? "Gönderiliyor..." : "Gönder"}
+              {gonderiyor ? "Gönderiliyor..." : gonderimSonucu ? "Tekrar Gönder" : "Gönder"}
             </Button>
           </DialogFooter>
         </DialogContent>

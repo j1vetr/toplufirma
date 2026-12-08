@@ -13,8 +13,10 @@ import {
 import OdemeModal from "@/components/odeme-modal";
 import FaturaTahsilatEslesmeleri from "@/components/fatura-tahsilat-eslesmeleri";
 import { EpostaAliciInput } from "@/components/eposta-alici-input";
+import { EpostaGonderimSonucu, GonderimDurumRozeti, type EpostaGonderimYanit } from "@/components/eposta-gonderim-sonucu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -78,6 +80,8 @@ export default function FaturaDetay() {
   const [aliciTaslak, setAliciTaslak] = useState("");
   const [aliciHata, setAliciHata] = useState(false);
   const [aliciAd, setAliciAd] = useState("");
+  const [kendimeKopya, setKendimeKopya] = useState(false);
+  const [gonderimSonucu, setGonderimSonucu] = useState<EpostaGonderimYanit | null>(null);
   const [gonderKonu, setGonderKonu] = useState("");
   const [gonderMesaj, setGonderMesaj] = useState("");
   const [gecmisAcik, setGecmisAcik] = useState(false);
@@ -92,7 +96,19 @@ export default function FaturaDetay() {
   const { data: fatura, isLoading } = useGetFatura(id, { query: { enabled: !!id, queryKey: getGetFaturaQueryKey(id) } });
   const { data: bankaHesaplari = [] } = useListBankaHesaplari(undefined, { query: { queryKey: getListBankaHesaplariQueryKey() } });
 
-  interface GonderiGecmisiSatir { id: number; aliciEposta: string; gonderenAd: string | null; gonderilmeTarihi: string; }
+  interface GonderiGecmisiSatir {
+    id: number;
+    aliciEposta: string;
+    gonderenAd: string | null;
+    gonderilmeTarihi: string;
+    durum?: string | null;
+    kabulEdilenler?: string | null;
+    reddedilenler?: string | null;
+    mesajId?: string | null;
+    smtpYanit?: string | null;
+    hataMesaji?: string | null;
+    kopyaEposta?: string | null;
+  }
   const { data: gonderiGecmisi = [] } = useQuery<GonderiGecmisiSatir[]>({
     queryKey: ["fatura-gonderi-gecmisi", id],
     queryFn: async () => {
@@ -127,6 +143,8 @@ export default function FaturaDetay() {
     setAliciAd("");
     setAliciTaslak("");
     setAliciHata(false);
+    setKendimeKopya(false);
+    setGonderimSonucu(null);
     setGonderKonu("");
     setGonderMesaj("");
   }
@@ -138,6 +156,8 @@ export default function FaturaDetay() {
     setAliciAd("");
     setAliciTaslak("");
     setAliciHata(false);
+    setKendimeKopya(false);
+    setGonderimSonucu(null);
     setGonderMesaj("");
     setGonderKonu(`Fatura ${fatura.faturaNo} - ${fatura.catiFirmaAd ?? ""}`);
     try {
@@ -156,6 +176,7 @@ export default function FaturaDetay() {
     const hedef = [aliciAdres, aliciTaslak].filter(s => s.trim()).join(", ");
     if (!hedef || aliciHata) return;
     setGonderiyor(true);
+    setGonderimSonucu(null);
     try {
       const token = localStorage.getItem("panel_token");
       const resp = await fetch(`${apiBase()}/faturalar/${id}/gonder`, {
@@ -166,16 +187,35 @@ export default function FaturaDetay() {
           aliciAd: aliciAd || undefined,
           konu: gonderKonu || undefined,
           mesaj: gonderMesaj || undefined,
+          kendimeKopya,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error ?? "Gönderim başarısız");
-      setGonderModal(false); setAliciAdres(""); setAliciAd(""); setAliciTaslak(""); setAliciHata(false);
+      const data = await resp.json().catch(() => ({}));
       qc.invalidateQueries({ queryKey: ["fatura-gonderi-gecmisi", id] });
       qc.invalidateQueries({ queryKey: ["gonderi-gecmisi-fatura"] });
+      if (!resp.ok) {
+        setGonderimSonucu({
+          durum: "basarisiz",
+          hataMesaji: data.hataMesaji ?? data.error ?? "Gönderim başarısız",
+          reddedilenler: data.reddedilenler,
+        });
+        toast({ title: data.error ?? "Gönderim başarısız", variant: "destructive" });
+        return;
+      }
+      setGonderimSonucu({
+        durum: data.durum ?? "gonderildi",
+        mesaj: data.mesaj,
+        kabulEdilenler: data.kabulEdilenler,
+        reddedilenler: data.reddedilenler,
+        mesajId: data.mesajId,
+        smtpYanit: data.smtpYanit,
+        kopyaEposta: data.kopyaEposta,
+      });
       toast({ title: data.mesaj ?? "E-posta gönderildi" });
     } catch (err) {
-      toast({ title: err instanceof Error ? err.message : "Hata", variant: "destructive" });
+      const msg = err instanceof Error ? err.message : "Hata";
+      setGonderimSonucu({ durum: "basarisiz", hataMesaji: msg });
+      toast({ title: msg, variant: "destructive" });
     } finally {
       setGonderiyor(false);
     }
@@ -426,12 +466,19 @@ export default function FaturaDetay() {
               ) : (
                 <div className="space-y-2">
                   {gonderiGecmisi.map(g => (
-                    <div key={g.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
-                      <div>
-                        <p className="font-medium">{g.aliciEposta}</p>
+                    <div key={g.id} className="flex items-start justify-between py-2 border-b last:border-0 text-sm gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <GonderimDurumRozeti durum={g.durum} hataMesaji={g.hataMesaji} />
+                          <span className="font-medium break-all">{g.aliciEposta}</span>
+                        </div>
                         {g.gonderenAd && <p className="text-xs text-muted-foreground">Gönderen: {g.gonderenAd}</p>}
+                        {g.kopyaEposta && <p className="text-xs text-muted-foreground">Gizli kopya (BCC): {g.kopyaEposta}</p>}
+                        {g.reddedilenler && <p className="text-xs text-destructive">Reddedilen: {g.reddedilenler}</p>}
+                        {g.hataMesaji && <p className="text-xs text-destructive break-words">{g.hataMesaji}</p>}
+                        {g.mesajId && <p className="text-[11px] font-mono text-muted-foreground truncate" title={g.mesajId}>Takip No: {g.mesajId}</p>}
                       </div>
-                      <span className="text-xs text-muted-foreground whitespace-nowrap ml-4">
+                      <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0">
                         {new Date(g.gonderilmeTarihi).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}
                       </span>
                     </div>
@@ -482,15 +529,27 @@ export default function FaturaDetay() {
                 placeholder="Fatura için ek bir notunuz varsa buraya yazın..."
               />
             </div>
+            <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
+              <Checkbox
+                checked={kendimeKopya}
+                onCheckedChange={v => setKendimeKopya(Boolean(v))}
+                disabled={gonderiyor}
+                data-testid="checkbox-fatura-detay-bcc"
+              />
+              <span>Gönderen adrese gizli kopya (BCC) gönder</span>
+            </label>
+            <EpostaGonderimSonucu gonderiyor={gonderiyor} sonuc={gonderimSonucu} />
           </div>
           <DialogFooter className="gap-2 flex-wrap">
-            <Button variant="outline" onClick={gonderModalKapat}>İptal</Button>
+            <Button variant="outline" onClick={gonderModalKapat}>
+              {gonderimSonucu?.durum === "gonderildi" || gonderimSonucu?.durum === "kismi" ? "Kapat" : "İptal"}
+            </Button>
             <Button variant="outline" onClick={onizleFatura} disabled={onizlemeYukleniyor}>
               {onizlemeYukleniyor ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
               <span className="ml-1.5">Önizle</span>
             </Button>
             <Button onClick={gonderFatura} disabled={(!aliciAdres.trim() && !aliciTaslak.trim()) || aliciHata || gonderiyor}>
-              {gonderiyor ? "Gönderiliyor..." : "Gönder"}
+              {gonderiyor ? "Gönderiliyor..." : gonderimSonucu ? "Tekrar Gönder" : "Gönder"}
             </Button>
           </DialogFooter>
         </DialogContent>
