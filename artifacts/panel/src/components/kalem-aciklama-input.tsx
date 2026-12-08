@@ -89,7 +89,7 @@ export function KalemAciklamaInput({
               <Package className="h-3.5 w-3.5" />
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-64 p-0" align="start">
+          <PopoverContent className="w-[min(28rem,calc(100vw-2rem))] p-0" align="start">
             <div className="flex items-center border-b px-3">
               <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <input
@@ -100,7 +100,7 @@ export function KalemAciklamaInput({
                 autoFocus
               />
             </div>
-            <div className="max-h-52 overflow-y-auto">
+            <div className="max-h-72 overflow-y-auto divide-y divide-border/50">
               {filtered.length === 0 ? (
                 <p className="py-3 text-center text-xs text-muted-foreground">
                   {sablonlar.length === 0 ? "Henüz ürün tanımlı değil." : "Ürün bulunamadı."}
@@ -110,11 +110,11 @@ export function KalemAciklamaInput({
                   <button
                     key={s.id}
                     type="button"
-                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
+                    className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
                     onClick={() => handleSec(s)}
                   >
-                    <span className="truncate font-medium">{s.ad}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{s.birim}</span>
+                    <span className="whitespace-normal break-words leading-snug font-medium">{s.ad}</span>
+                    <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{s.birim}</span>
                   </button>
                 ))
               )}
